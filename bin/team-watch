@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# team-watch — mechanical backstop so the Tech Lead is woken when a worker finishes,
+# even if the worker forgets to report. Run this as a BACKGROUND task right
+# after spawning a worker. It blocks on the worker's real state and returns
+# when the worker reaches done/blocked, or when the timeout elapses (catching
+# a hung or silent worker). Claude Code re-invokes the caller when it returns.
+#
+#   team-watch <agent-name> [timeout-ms]     # default timeout: 30 min
+set -euo pipefail
+
+name="${1:?usage: team-watch <agent-name> [timeout-ms]}"
+timeout="${2:-1800000}"
+
+if out="$(herdr agent wait "$name" --until done --until blocked --until idle --timeout "$timeout" 2>&1)"; then
+  status="$(printf '%s' "$out" | jq -r '.result.agent.agent_status // "unknown"' 2>/dev/null || echo unknown)"
+  echo "WORKER $name reached: $status — review it: herdr agent read $name"
+else
+  echo "WORKER $name did not report within $((timeout/60000))m (timeout/hang) — check it: herdr agent read $name ; herdr agent list"
+fi

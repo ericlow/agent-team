@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+# team-up — boot the standing agent roster for the current project (idempotent).
+#
+# Targets whatever git repo you are standing in. Ensures a Product Manager, a
+# Tech Lead and a Code Reviewer each exist, all Opus, as a herdr workspace in
+# that checkout with a running Claude agent in their role. Agents are labeled
+# with a two-letter prefix from the project folder (hyperhat -> HY, so HY_PM,
+# HY_TL, HY_REVIEW). Safe to run repeatedly: existing agents are left alone.
+set -euo pipefail
+
+# Resolve this script's real directory, even when invoked via a PATH symlink,
+# then load the shared helpers from the project's lib/.
+_src="${BASH_SOURCE[0]}"
+while [ -h "$_src" ]; do
+  _d="$(cd -P "$(dirname "$_src")" && pwd)"; _src="$(readlink "$_src")"
+  [ "${_src#/}" = "$_src" ] && _src="$_d/$_src"
+done
+. "$(cd -P "$(dirname "$_src")/../lib" && pwd)/common.sh"
+
+REPO="$(hh_repo)"
+PREFIX="$(hh_prefix "$REPO")"
+
+# Standing roster: "SUFFIX MODEL ROLEFILE"
+ROSTER=(
+  "PM claude-opus-4-8 pm"
+  "TL claude-opus-4-8 tl"
+  "REVIEW claude-opus-4-8 reviewer"
+)
+
+herdr status server 2>/dev/null | grep -q "^status: running" || {
+  echo "herdr server is not running — start herdr first, then re-run team-up." >&2; exit 1; }
+
+ws_field() { # label, jq-expr -> value for that workspace
+  herdr workspace list | jq -r --arg l "$1" ".result.workspaces[] | select(.label==\$l) | $2" | head -1
+}
+
+ensure() {
+  local label="$1" model="$2" role="$3"
+  local name; name="$(echo "$label" | tr 'A-Z' 'a-z' | tr '_' '-')"   # <PREFIX>_PM -> <prefix>-pm
+
+  local ws status pane
+  ws="$(ws_field "$label" '.workspace_id')"
+
+  if [ -n "$ws" ]; then
+    status="$(ws_field "$label" '.agent_status')"
+    case "$status" in
+      idle|working|blocked|done)
+        echo "• $label already up ($status) in $ws"; return;;
+    esac
+    pane="$(herdr pane list --workspace "$ws" | jq -r '.result.panes[0].pane_id')"
+    echo "• $label exists ($ws) with no agent — starting $model"
+  else
+    local create
+    create="$(herdr workspace create --cwd "$REPO" --label "$label" --no-focus)"
+    pane="$(printf '%s' "$create" | jq -r '
+      .result.root_pane.pane_id // .result.root_pane //
+      .result.pane.pane_id // .result.pane // empty')"
+    echo "• created $label — starting $model"
+  fi
+
+  [ -n "$pane" ] || { echo "  ! could not resolve a pane for $label" >&2; return 1; }
+  local rolefile; rolefile="$(hh_render_role "$role" "$REPO" "$PREFIX")"
+  herdr agent start "$name" --kind claude --pane "$pane" -- \
+    --model "$model" --append-system-prompt-file "$rolefile" >/dev/null
+  echo "  started $name"
+}
+
+echo "Booting the ${PREFIX} team in $REPO"
+for row in "${ROSTER[@]}"; do
+  read -r suffix model role <<<"$row"
+  ensure "${PREFIX}_${suffix}" "$model" "$role"
+done
+
+echo
+echo "Roster:"
+herdr agent list | jq -r '.result.agents[] | "  \(.workspace_id)  \(.terminal_title_stripped)  [\(.agent_status)]"'
+echo
+echo "${PREFIX}_TL can now spawn developers:  team-worker <opus|sonnet|haiku> \"<task>\" [TICKET-NNN]"
