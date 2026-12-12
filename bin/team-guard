@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# team-guard — PreToolUse hook that enforces the agent-team role permissions.
+#
+# Reads Claude Code's PreToolUse JSON on stdin, looks up this agent's role by
+# its herdr workspace id (written by team-up / team-worker at start), and denies
+# the tools a role may not use. The block is absolute: there is no override.
+#
+#   pm        — may not Edit/Write/NotebookEdit/MultiEdit. Specs only; hand code to the TL.
+#   reviewer  — may not edit, and may not push/merge/approve. Review only.
+#   tl, dev   — unrestricted here (their job is to write and integrate code).
+#   unknown   — not a team agent (no role file): always allowed.
+set -euo pipefail
+
+STATE_DIR="$HOME/.local/state/agent-team/roles"
+ws="${HERDR_WORKSPACE_ID:-}"
+[ -n "$ws" ] || exit 0                       # not inside herdr: allow
+role="$(cat "$STATE_DIR/$ws" 2>/dev/null || true)"
+[ -n "$role" ] || exit 0                     # no role stamped: non-team session, allow
+
+input="$(cat)"
+tool="$(printf '%s' "$input" | jq -r '.tool_name // empty' 2>/dev/null || true)"
+
+deny() {
+  jq -nc --arg r "$1" \
+    '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"deny",permissionDecisionReason:$r}}'
+  exit 0
+}
+
+is_edit() { case "$1" in Edit|Write|NotebookEdit|MultiEdit) return 0;; *) return 1;; esac; }
+
+case "$role" in
+  pm)
+    if is_edit "$tool"; then
+      deny "PM role: you do not write code. Produce the spec and hand it to the Tech Lead (herdr agent prompt <prefix>-tl \"...\")."
+    fi ;;
+  reviewer)
+    if is_edit "$tool"; then
+      deny "Reviewer role: review only, no edits."
+    fi
+    if [ "$tool" = "Bash" ]; then
+      cmd="$(printf '%s' "$input" | jq -r '.tool_input.command // empty' 2>/dev/null || true)"
+      if printf '%s' "$cmd" | grep -qE 'git[[:space:]]+push|git[[:space:]]+merge|gh[[:space:]]+pr[[:space:]]+merge|gh[[:space:]]+pr[[:space:]]+review[[:space:]]+--approve'; then
+        deny "Reviewer role: no pushing, merging, or approving. Review and report only."
+      fi
+    fi ;;
+esac
+exit 0
