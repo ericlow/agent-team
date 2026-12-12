@@ -14,11 +14,13 @@ done
 BIN="$(cd -P "$(dirname "$_src")/bin" && pwd)"
 
 TARGET="${BIN_DIR:-$HOME/.local/bin}"
+
+echo "Installing team commands to $TARGET/ so they're runnable anywhere on your PATH."
 mkdir -p "$TARGET"
 
-for cmd in team-up team-worker team-watch; do
+for cmd in team-up team-task team-worker team-watch team-pool; do
   ln -sf "$BIN/$cmd" "$TARGET/$cmd"
-  echo "• linked $TARGET/$cmd -> $BIN/$cmd"
+  echo "• $cmd -> $TARGET/$cmd"
 done
 
 case ":$PATH:" in

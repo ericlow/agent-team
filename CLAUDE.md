@@ -6,21 +6,33 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 A small, project-agnostic layer on top of **herdr** (a terminal multiplexer for coding agents). It boots a standing roster of Claude agents — Product Manager, Tech Lead, Code Reviewer — for whatever git repo you are standing in, and lets the Tech Lead spawn developer workers on isolated git worktrees. The whole thing is pure bash; there is no build step and no test suite.
 
+## Changelog
+
+Before changing anything here, understand **why** the change is wanted — not just the mechanical what. Then record it in `CHANGELOG.md` in the same change, newest first, grouped under a `## YYYY-MM-DD` heading. Each entry is:
+
+- a **what** line — terse, user-facing, what changed (≤120 characters), then
+- **up to 3 indented `- why:` bullets** — the reason/problem/evidence, each ≤120 characters.
+
+Use one why bullet for routine fixes; use two or three when the change **shifts how we work in agent teams** (delegation, parallelism, reuse, cost/token lessons) — capture the evidence and the rule it establishes, not just the symptom. This is the running history of the system; keep it current with every change to the scripts, roles, or docs.
+
 ## Commands
 
 ```sh
 team-up                                    # boot PM + TL + REVIEW for the current repo (idempotent)
-team-worker <opus|sonnet|haiku> "<task>" [TICKET-NNN]   # spawn a developer on its own worktree
-team-watch <agent-name> [timeout-ms]       # block until a worker reaches done/blocked/idle (TL backstop)
+team-task <opus|sonnet|haiku> "<task>" [TICKET-NNN] [--new]  # reuse-first: hand task to an idle worker, else spawn
+team-worker <opus|sonnet|haiku> "<task>" [TICKET-NNN]        # explicit always-new: spawn a developer on its own worktree
+team-pool                                  # show free vs busy workers per model tier for the current repo
+team-watch <agent-name> [timeout-ms] [--notify <tl>]         # block until a worker settles (auto-started by the two above)
 ```
 
-- `team-up` and `team-worker` **operate on `$PWD`'s git repo**, not on this repo — they are meant to be run from inside a target project.
+- `team-up`, `team-task` and `team-worker` **operate on `$PWD`'s git repo**, not on this repo — they are meant to be run from inside a target project.
+- `team-task` is the default the TL uses; `team-worker` (or `team-task --new`) forces a fresh worker.
 - Syntax-check a script after editing: `bash -n bin/team-up`. If `shellcheck` is installed, lint with `shellcheck bin/* lib/common.sh`.
 - Requires `herdr` (server running), `git`, `jq`, and `gh` (for the reviewer). `team-up`/`team-worker` abort if the herdr server isn't running.
 
 ## Install
 
-Run `./install` (at the repo root): it symlinks the three commands into `~/.local/bin` (override `BIN_DIR`), idempotently. The scripts resolve their own location through symlinks, so the project stays relocatable.
+Run `./install` (at the repo root): it symlinks the three commands into `~/.local/bin` (override `BIN_DIR`), idempotently; `./uninstall` removes them (only links pointing back at this repo). The scripts resolve their own location through symlinks, so the project stays relocatable.
 
 ## Architecture
 
@@ -32,13 +44,19 @@ Run `./install` (at the repo root): it symlinks the three commands into `~/.loca
   - `hh_base_branch REPO` — default branch (`origin/HEAD`, else `main`/`master`, else current).
   - `hh_render_role ROLE REPO PREFIX` — the templating step. Role files in `roles/` contain `{{REPO}}`, `{{PREFIX}}`, `{{PREFIX_LC}}`, `{{PM}}`, `{{TL}}` placeholders; this `sed`-fills them with the concrete repo path and teammate agent names and writes the result to `.rendered/` (gitignored). That rendered file is passed to Claude via `--append-system-prompt-file`.
 
-- **Naming scheme** (consistent across scripts): standing agents are `<PREFIX>_PM` / `<PREFIX>_TL` / `<PREFIX>_REVIEW` (herdr workspace *labels*, uppercase with underscore); their herdr *agent names* are the lowercased hyphenated form (`hy-pm`, `hy-tl`). Workers are labeled `<PREFIX>-<Model>-<ID>` (e.g. `HY-Sonnet-2`) with agent name `<prefix>-<tier>-<id>`. `team-worker` computes the next `<ID>` by scanning existing herdr workspace labels.
+- **Naming scheme** (consistent across scripts, centralised in `lib/common.sh`): standing agents are `<PREFIX>_PM` / `<PREFIX>_TL` / `<PREFIX>_REVIEW` (herdr workspace *labels*, uppercase with underscore); their herdr *agent names* are the lowercased hyphenated form (`hy-pm`, `hy-tl`). Workers are labeled `<PREFIX>_dev-<Model>-<ID>` (e.g. `HY_dev-Sonnet-2`) — the lowercase `_dev-` segment sorts them *after* the uppercase standing roster in the herdr sidebar instead of adjacent to `<PREFIX>_PM` — with agent name `<prefix>-<tier>-<id>`. The label format lives in `hh_worker_label`/`hh_worker_label_prefix`; `hh_next_worker_id` computes the next `<ID>` by scanning existing herdr workspace labels.
+
+- **Worker pool / reuse.** The preferred path is `team-task`, which calls `hh_find_idle_worker` to locate an idle (`agent_status: idle` + `interactive_ready`) worker of the same tier whose worktree belongs to this repo (cross-referencing `herdr worktree list --cwd <repo>` so repos sharing a 2-letter prefix never hand each other's workers out). On a hit it `hh_clean_worktree`s the worktree (fetch → `reset --hard <base>` → `clean -fd` → fresh branch) and delivers the task to the *existing* agent; on a miss it `exec`s `team-worker`. So finished workers are recycled instead of a new worktree accruing per task. Reuse is **tier-aware** — a Sonnet worker can't serve an Opus task, so only a same-tier free worker is reused. Reused Claude sessions keep prior context, so `team-task` prepends a "confirm clean worktree, ignore prior context" preamble and the developer role reinforces it. `team-pool` (and a summary line `team-task` prints) shows free-vs-busy workers per tier via `hh_pool_lines`/`hh_pool_summary`.
 
 - **Isolation model.** `team-up` creates one herdr workspace per standing role in the repo checkout. `team-worker` creates a **git worktree + herdr workspace** per developer (`herdr worktree create --base <base> --branch <branch>`), so workers never collide and never touch the base branch. Workers run `--dangerously-skip-permissions` *because* they are confined to a throwaway worktree branch that only the TL merges.
 
-- **Communication topology is enforced by the role prompts, not code:** PM talks only to TL and Eric; TL talks to Eric, PM, and developers; developers report up to the TL; the reviewer posts reviews in its own pane for Eric. Workers always push a `DONE`/`BLOCKED`/`NEEDS-REVIEW` message to the TL as their final action; `team-watch` is the mechanical backstop the TL runs **as a background task** so it gets re-invoked even if a worker goes silent.
+- **Worker startup is gated, not fire-and-forget.** A fresh worktree is an untrusted path, so `hh_claude_trust` pre-seeds `~/.claude.json`'s `hasTrustDialogAccepted` for it, and `hh_await_ready` polls `interactive_ready` (auto-answering the "Bypass Permissions mode" confirmation via `herdr agent send-keys` if it appears) **before** the task prompt is delivered — otherwise the prompt is sent to a not-yet-interactive agent and lost.
+
+- **Communication topology is enforced by the role prompts, not code:** PM talks only to TL and Eric; TL talks to Eric, PM, and developers; developers report up to the TL; the reviewer posts reviews in its own pane for Eric. Workers always push a `DONE`/`BLOCKED`/`NEEDS-REVIEW` message to the TL as their final action. **The backstop is automatic:** `team-task`/`team-worker` background `team-watch` (via `hh_backstop`), which does a two-phase wait (let the worker go `working`, then block until it settles) and, with `--notify <tl>`, pings the TL agent on completion — so the TL is woken without having to launch the watch itself.
 
 - **Model tiers** map to difficulty: `opus` = hard/architectural/risky, `sonnet` = standard features, `haiku` = mechanical. The TL chooses per task.
+
+- **Operating doctrine lives in the role prompts, backed by measured evidence** (see `CHANGELOG.md` 2026-12-12 and the originating writeups). Three rules the TL role encodes, worth preserving if you edit `roles/`: (1) **design and delegate, don't type** — the lead seat carries expensive context (a scaffold cost ~141k worker tokens vs ~250–400k from the lead), so the TL writes specs + reviews and workers implement, including scaffolds; (2) **decompose and parallelize by default**, solo only for a single tightly-coupled unit, landing a contract-first keystone (shared interfaces/schema) before fan-out; (3) **surface only material decisions** — PM/TL decide reversible/trivial things silently and escalate only scope/budget/privacy/irreversible calls. These are deliberate, not stylistic; keep the evidence attached when revising them.
 
 ## team-guard (role permission hook)
 

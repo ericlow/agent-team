@@ -8,9 +8,11 @@ workers on isolated worktrees.
 ## Layout
 
 - `bin/team-up` — boot the standing roster for the current repo (idempotent).
-- `bin/team-worker` — spawn one developer on its own git worktree.
-- `bin/team-watch` — backstop that wakes the Tech Lead when a worker goes quiet.
-- `lib/common.sh` — shared helpers (repo + prefix + base-branch detection, role rendering).
+- `bin/team-task` — hand a task to a developer, **reusing an idle worker** when one is free (the command the TL reaches for).
+- `bin/team-worker` — spawn one developer on its own git worktree (the explicit always-new path).
+- `bin/team-pool` — show free vs busy developer workers per model tier for the current repo.
+- `bin/team-watch` — backstop that wakes the Tech Lead when a worker goes quiet (started automatically by the two above).
+- `lib/common.sh` — shared helpers (repo + prefix + base-branch detection, role rendering, the worker pool).
 - `roles/` — shared, project-agnostic role prompt templates filled in at boot.
 
 ## How it names things
@@ -30,6 +32,7 @@ colliding on the same herdr labels.
 
 ```sh
 ./install              # symlinks the commands into ~/.local/bin (idempotent)
+./uninstall            # removes those symlinks
 ```
 
 Override the target dir with `BIN_DIR=/some/dir ./bin/install`. The scripts
@@ -40,9 +43,29 @@ move it anywhere and the symlinks keep working.
 
 ```sh
 cd ~/projects/your-repo
-team-up                                   # boots PM, TL, REVIEW for this repo
-# the TL then runs:
-team-worker sonnet "implement X" ENG-123  # spawns a developer on a worktree
+team-up                                 # boots PM, TL, REVIEW for this repo
+# the TL then delegates:
+team-task sonnet "implement X" ENG-123  # reuses an idle worker, else spawns one
 ```
+
+### Reuse-first delegation
+
+`team-task` is the default path. It looks for an idle, interactive-ready worker
+of the requested model tier whose worktree belongs to this repo:
+
+- **A worker is free** → it resets that worktree to a clean slate on the latest
+  base branch, starts a fresh task branch, and delivers the task to the existing
+  agent. No new worktree is created, so idle worktrees stop piling up.
+- **None is free** → it spawns a new worker (same as `team-worker`).
+
+Pass `--new` to force a brand-new worker (for extra parallelism), or call
+`team-worker` directly for the always-new path. Both commands pre-accept Claude's
+startup prompts, wait until the agent is interactive before delivering the task,
+and start `team-watch` in the background so the TL is pinged when the worker
+finishes — no manual backstop step.
+
+Because a reused session carries its prior-task context, keep each task
+self-contained; the worker is instructed to confirm a clean worktree on the
+latest base before starting.
 
 Requires `herdr` (running), `git`, `jq`, and the `gh` CLI (for the reviewer).

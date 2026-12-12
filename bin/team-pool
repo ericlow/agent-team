@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# team-pool — show the developer worker pool for the current repo, per model tier.
+#
+#   team-pool
+#
+# Lists how many workers are free (idle + interactive-ready) vs busy for each
+# tier, then one line per worker. The TL uses this to decide whether a tier has
+# a reusable worker before delegating with team-task.
+set -euo pipefail
+
+_src="${BASH_SOURCE[0]}"
+while [ -h "$_src" ]; do
+  _d="$(cd -P "$(dirname "$_src")" && pwd)"; _src="$(readlink "$_src")"
+  [ "${_src#/}" = "$_src" ] && _src="$_d/$_src"
+done
+. "$(cd -P "$(dirname "$_src")/../lib" && pwd)/common.sh"
+
+REPO="$(hh_repo)"
+PREFIX="$(hh_prefix "$REPO")"
+
+hh_server_running || {
+  echo "herdr server is not running — start herdr first." >&2; exit 1; }
+
+echo "Worker pool for $PREFIX ($REPO):"
+hh_pool_summary "$REPO" "$PREFIX"
+
+lines="$(hh_pool_lines "$REPO" "$PREFIX")"
+if [ -n "$lines" ]; then
+  echo
+  printf '  %-8s %-9s %-7s %s\n' TIER STATUS READY NAME
+  printf '%s\n' "$lines" | while IFS='|' read -r mp status ready name; do
+    [ -n "$mp" ] || continue
+    printf '  %-8s %-9s %-7s %s\n' "$mp" "$status" "$ready" "$name"
+  done
+fi

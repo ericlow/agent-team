@@ -27,7 +27,7 @@ ROSTER=(
   "REVIEW claude-opus-4-8 reviewer"
 )
 
-herdr status server 2>/dev/null | grep -q "^status: running" || {
+hh_server_running || {
   echo "herdr server is not running — start herdr first, then re-run team-up." >&2; exit 1; }
 
 ws_field() { # label, jq-expr -> value for that workspace
@@ -60,19 +60,29 @@ ensure() {
 
   [ -n "$pane" ] || { echo "  ! could not resolve a pane for $label" >&2; return 1; }
   local rolefile; rolefile="$(hh_render_role "$role" "$REPO" "$PREFIX")"
-  herdr agent start "$name" --kind claude --pane "$pane" -- \
-    --model "$model" --append-system-prompt-file "$rolefile" >/dev/null
-  echo "  started $name"
+  # 120s startup budget: opus + a stack of MCP servers can take well over the
+  # 30s default to reach interactive readiness.
+  if herdr agent start "$name" --kind claude --pane "$pane" --timeout 120000 -- \
+       --model "$model" --append-system-prompt-file "$rolefile" >/dev/null; then
+    echo "  started $name"
+  else
+    echo "  ! $name failed to start — inspect the pane: herdr pane read $pane" >&2
+    return 1
+  fi
 }
 
 echo "Booting the ${PREFIX} team in $REPO"
+fails=0
 for row in "${ROSTER[@]}"; do
   read -r suffix model role <<<"$row"
-  ensure "${PREFIX}_${suffix}" "$model" "$role"
+  # One agent's failure must not abort the rest of the roster.
+  ensure "${PREFIX}_${suffix}" "$model" "$role" \
+    || { fails=$((fails + 1)); echo "  (continuing past ${suffix})" >&2; }
 done
 
 echo
 echo "Roster:"
 herdr agent list | jq -r '.result.agents[] | "  \(.workspace_id)  \(.terminal_title_stripped)  [\(.agent_status)]"'
 echo
+[ "$fails" -eq 0 ] || echo "⚠ ${fails} agent(s) did not start — see messages above; re-run team-up to retry." >&2
 echo "${PREFIX}_TL can now spawn developers:  team-worker <opus|sonnet|haiku> \"<task>\" [TICKET-NNN]"

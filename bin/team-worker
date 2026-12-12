@@ -1,13 +1,17 @@
 #!/usr/bin/env bash
-# team-worker — spawn a developer agent on its own git worktree, in the current project.
+# team-worker — spawn a FRESH developer agent on its own git worktree.
 #
 #   team-worker <opus|sonnet|haiku> ["<task>"] [TICKET-NNN|branch-hint]
 #
+# This is the explicit "force a new worker" path. For normal delegation prefer
+# `team-task`, which reuses an idle worker of the same tier and only falls back
+# to spawning when none is free.
+#
 # Targets whatever git repo you are standing in. Creates an isolated git
-# worktree + herdr workspace labeled <PREFIX>-<Model>-<ID> (prefix from the
-# project folder), starts a Claude developer on it with the chosen model and
-# the developer role, and (if a task is given) prompts it. Prints the herdr
-# agent name to drive it.
+# worktree + herdr workspace labeled <PREFIX>_dev-<Model>-<ID>, starts a Claude
+# developer on it with the chosen model and the developer role, pre-accepts the
+# startup prompts, waits until the agent is interactive, then (if a task is
+# given) delivers it and arms a background backstop. Prints the agent name.
 set -euo pipefail
 
 # Resolve this script's real directory, even when invoked via a PATH symlink,
@@ -23,33 +27,21 @@ REPO="$(hh_repo)"
 PREFIX="$(hh_prefix "$REPO")"
 prefix_lc="$(printf '%s' "$PREFIX" | tr '[:upper:]' '[:lower:]')"
 BASE="$(hh_base_branch "$REPO")"
-# Workers run hands-off on their own isolated worktree. They never touch the
-# base branch (the TL reviews and merges), so unattended shell/edits stay
-# contained to the branch.
-PERM_FLAGS=(--dangerously-skip-permissions)
 
 tier="${1:-}"; task="${2:-}"; hint="${3:-}"
-case "$tier" in
-  opus)   model="claude-opus-4-8";             mp="Opus";;
-  sonnet) model="claude-sonnet-4-6";           mp="Sonnet";;
-  haiku)  model="claude-haiku-4-5-20251001";   mp="Haiku";;
-  *) echo "usage: team-worker <opus|sonnet|haiku> [\"<task>\"] [TICKET-NNN|branch-hint]" >&2; exit 1;;
-esac
+if ! tm="$(hh_tier "$tier")"; then
+  echo "usage: team-worker <opus|sonnet|haiku> [\"<task>\"] [TICKET-NNN|branch-hint]" >&2; exit 1
+fi
+model="${tm%% *}"; mp="${tm##* }"
 
-herdr status server 2>/dev/null | grep -q "^status: running" || {
+hh_server_running || {
   echo "herdr server is not running — start herdr first." >&2; exit 1; }
 
-# Next per-model ID: highest existing <PREFIX>-<mp>-<N> + 1
-next=$(herdr workspace list \
-  | jq -r --arg p "$PREFIX-$mp-" '.result.workspaces[].label // empty
-      | select(startswith($p)) | ltrimstr($p)' \
-  | grep -E '^[0-9]+$' | sort -n | tail -1 || true)
-id=$(( ${next:-0} + 1 ))
+id="$(hh_next_worker_id "$PREFIX" "$mp")"
+label="$(hh_worker_label "$PREFIX" "$mp" "$id")"
+name="$prefix_lc-$tier-$id"                 # herdr agent name (lowercase)
 
-label="$PREFIX-$mp-$id"
-name="$prefix_lc-$(echo "$tier" | tr 'A-Z' 'a-z')-$id"    # herdr agent name (lowercase)
-
-# Branch: reuse a ticket id if given (e.g. HYP-204, ENG-12), else a per-worker work branch.
+# Branch: reuse a ticket id if given (e.g. HYP-204, ENG-12), else a work branch.
 if printf '%s' "$hint" | grep -qiE '^[A-Za-z]+-[0-9]+'; then
   branch="$hint"
 else
@@ -66,16 +58,21 @@ pane=$(printf '%s' "$create" | jq -r '
   .result.pane.pane_id // .result.pane // empty')
 [ -n "$pane" ] || { echo "could not read new pane id from:" >&2; echo "$create" >&2; exit 1; }
 
+ws="${pane%%:*}"
+path="$(hh_worktree_path "$REPO" "$ws")"
+[ -n "$path" ] && hh_claude_trust "$path"   # pre-accept the trust dialog
+
 rolefile="$(hh_render_role developer "$REPO" "$PREFIX")"
-herdr agent start "$name" --kind claude --pane "$pane" -- \
-  --model "$model" \
-  --append-system-prompt-file "$rolefile" \
-  "${PERM_FLAGS[@]}" >/dev/null
+hh_start_worker "$name" "$pane" "$model" "$rolefile"
+if ! hh_await_ready "$name" 120; then
+  echo "  ! $name did not reach interactive readiness — inspect: herdr agent read $name" >&2
+fi
 
 if [ -n "$task" ]; then
-  herdr agent prompt "$name" "$task" >/dev/null
+  hh_deliver "$name" "$task"
   echo "Tasked $name." >&2
 fi
+hh_backstop "$name" "$(hh_tl_name "$PREFIX")"
 
 echo "$name"   # stdout: the agent name, so callers (the TL) can capture it
 echo "  label=$label  pane=$pane  branch=$branch  model=$model" >&2

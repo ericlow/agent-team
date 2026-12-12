@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# uninstall — remove the agent-team command symlinks (mirror of ./install).
+#
+# Removes team-up/team-worker/team-watch from the install dir, but only when
+# they are symlinks pointing back at this repo — never touches unrelated files.
+set -euo pipefail
+
+# Resolve this script's project root, following symlinks.
+_src="${BASH_SOURCE[0]}"
+while [ -h "$_src" ]; do
+  _d="$(cd -P "$(dirname "$_src")" && pwd)"; _src="$(readlink "$_src")"
+  [ "${_src#/}" = "$_src" ] && _src="$_d/$_src"
+done
+BIN="$(cd -P "$(dirname "$_src")/bin" && pwd)"
+
+TARGET="${BIN_DIR:-$HOME/.local/bin}"
+
+echo "Removing team commands from $TARGET/."
+for cmd in team-up team-task team-worker team-watch team-pool; do
+  link="$TARGET/$cmd"
+  if [ -L "$link" ] && [ "$(readlink "$link")" = "$BIN/$cmd" ]; then
+    rm "$link"; echo "• removed $link"
+  elif [ -e "$link" ]; then
+    echo "• skipped $link (not a link to this repo)"
+  fi
+done
+echo "Done."

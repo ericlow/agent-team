@@ -1,19 +1,39 @@
 #!/usr/bin/env bash
-# team-watch — mechanical backstop so the Tech Lead is woken when a worker finishes,
-# even if the worker forgets to report. Run this as a BACKGROUND task right
-# after spawning a worker. It blocks on the worker's real state and returns
-# when the worker reaches done/blocked, or when the timeout elapses (catching
-# a hung or silent worker). Claude Code re-invokes the caller when it returns.
+# team-watch — backstop that reports when a worker finishes, even if it goes
+# silent. team-task/team-worker start this automatically in the background; the
+# TL can also run it directly.
 #
-#   team-watch <agent-name> [timeout-ms]     # default timeout: 30 min
+#   team-watch <agent-name> [timeout-ms] [--notify <tl-agent>]
+#
+# Two-phase wait: first give the worker a moment to pick up its task and go
+# `working` (so a freshly-tasked worker that is still momentarily `idle` is not
+# mistaken for finished), then block until it reaches done/blocked/idle or the
+# timeout trips. With --notify, it also pings the TL agent on completion — this
+# is what lets the backgrounded backstop wake the TL without the TL polling.
 set -euo pipefail
 
-name="${1:?usage: team-watch <agent-name> [timeout-ms]}"
-timeout="${2:-1800000}"
+name="${1:?usage: team-watch <agent-name> [timeout-ms] [--notify <tl>]}"; shift || true
 
+timeout=1800000; notify=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --notify) notify="${2:-}"; shift 2;;
+    ''|*[!0-9]*) shift;;          # ignore non-numeric stray args
+    *) timeout="$1"; shift;;      # bare number = timeout-ms
+  esac
+done
+
+# Phase 1: let a just-delivered task spin up (best-effort, short).
+herdr agent wait "$name" --until working --timeout 20000 >/dev/null 2>&1 || true
+
+# Phase 2: block until the worker settles or the timeout trips.
 if out="$(herdr agent wait "$name" --until done --until blocked --until idle --timeout "$timeout" 2>&1)"; then
   status="$(printf '%s' "$out" | jq -r '.result.agent.agent_status // "unknown"' 2>/dev/null || echo unknown)"
-  echo "WORKER $name reached: $status — review it: herdr agent read $name"
+  msg="WORKER $name reached: $status — review it: herdr agent read $name"
 else
-  echo "WORKER $name did not report within $((timeout/60000))m (timeout/hang) — check it: herdr agent read $name ; herdr agent list"
+  status="timeout"
+  msg="WORKER $name did not report within $((timeout/60000))m (timeout/hang) — check it: herdr agent read $name ; herdr agent list"
 fi
+
+echo "$msg"
+[ -n "$notify" ] && herdr agent prompt "$notify" "$msg" >/dev/null 2>&1 || true

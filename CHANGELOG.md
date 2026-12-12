@@ -1,0 +1,51 @@
+# Changelog
+
+Newest first, grouped by date (`YYYY-MM-DD`). Each entry is a **what** line (≤120 chars) plus an indented **why** line (≤120 chars).
+
+## 2026-12-12
+
+- TL role: "design and delegate, don't type" — write the spec + review; workers implement, including scaffolds
+  - why: measured A/B — a worker built the same ~12-file scaffold for ~141k working tokens vs ~250-400k lead-seat
+  - why: the lead session carries huge context (47M cache-read here) re-read every turn, so typing from it is costly
+  - why: a fresh worker starts near-zero context (~2-3x cheaper at equal quality) and removes the TL as a bottleneck
+- TL role: decompose and parallelize by default; go solo only for one coupled unit, with a contract-first keystone
+  - why: workers on disjoint seams (folders/modules) build simultaneously with zero collisions — the common case
+  - why: splitting one tightly-coupled unit adds conflict + integration cost beyond the savings (Brooks's law)
+  - why: committing shared interfaces/schema/API before fan-out lets parallel branches build against a fixed contract
+- PM/TL roles: decide reversible/trivial things silently; escalate only material (scope/budget/privacy/irreversible)
+  - why: constant check-ins on trivia waste expensive lead/PM turns and bury the decisions that actually need Eric
+  - why: material = changes scope/spec, spends budget, crosses a privacy/cost boundary, or is hard to undo
+- Add `team-pool` and a per-tier availability line in `team-task` (free vs busy workers by model tier)
+  - why: reuse is tier-aware (a Sonnet worker can't serve an Opus task), so the TL must see free tiers before spawning
+- Startup gating: shorten worker start-wait to 15s so the bypass-prompt auto-answer runs promptly, not after a stall
+  - why: the 120s start-wait ran before the auto-answer, so a blocked worker looked hung ("not ready") for two minutes
+- Changelog entries now carry a `why:` line alongside the what
+  - why: a one-line what loses the intent behind a change; the reason is what future readers actually need
+- Add `team-task` (reuse-first): hand a task to an idle worker of the same tier; spawn a new one only when none is free
+  - why: `team-worker` made a new worktree every call, so finished-but-idle workers piled up (5 in one session)
+- Worker pool: reset a reused worktree to a clean slate on the latest base (fresh branch) before the next task runs
+  - why: a reused worktree still holds the prior task's branch and files; a task must never start on dirty/stale state
+- Startup gating: pre-accept trust/bypass prompts and wait for interactive_ready before sending the task prompt
+  - why: workers launched into a trust/bypass prompt and the task prompt fired blindly was lost before they were ready
+- Auto-backstop: `team-task`/`team-worker` background `team-watch`, which pings the TL on completion (two-phase wait)
+  - why: the TL had to remember to run `team-watch` per spawn; a missed one meant a silent worker went unnoticed
+- Regroup worker labels to `<PREFIX>_dev-<Model>-<ID>` so they sort under the roster, not next to `<PREFIX>_PM`
+  - why: `-` sorts before `_`, so `<PREFIX>-Sonnet-N` landed next to `<PREFIX>_PM` and looked attached to the PM
+- Fix false "herdr server is not running" from `pipefail` + `grep -q` SIGPIPE; add `hh_server_running` helper
+  - why: `grep -q` closed the pipe on match, SIGPIPE'd herdr, and pipefail read the non-zero exit as "server down"
+- team-up: give agent startup a 120s timeout, and don't let one agent's failure abort the rest of the roster
+  - why: opus + many MCP servers exceed the 30s default, and `set -e` killed the boot after the first agent failed
+- Add `uninstall`; `install` now explains what it does and links all four commands (incl. `team-task`)
+  - why: install was undocumented manual `ln` commands with no clean way to back them out
+
+## 2026-12-11
+
+- Add root `install` script and point README/CLAUDE.md at it instead of manual `ln` commands
+  - why: a hidden `bin/` script and copy-paste `ln` lines were easy to get wrong; one root command is clearer
+- Add `CLAUDE.md` and `bin/team-guard` (PreToolUse role-permission hook; not yet wired to a role-state file or settings)
+  - why: start enforcing role limits (PM/reviewer can't edit) in code, not just by prompt convention
+
+## 2026-12-09
+
+- Initial project-agnostic herdr team layer: `team-up`, `team-worker`, `team-watch`, `roles/`, `lib/common.sh`
+  - why: stand up a reusable PM/TL/dev agent team for any repo without per-project wiring
