@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# install — symlink the agent-team commands onto PATH (idempotent).
+#
+# Links bin/team-up, bin/team-worker and bin/team-watch into a dir on your
+# PATH (default ~/.local/bin, override with BIN_DIR=...). Safe to re-run.
+set -euo pipefail
+
+# Resolve this script's project root, following symlinks.
+_src="${BASH_SOURCE[0]}"
+while [ -h "$_src" ]; do
+  _d="$(cd -P "$(dirname "$_src")" && pwd)"; _src="$(readlink "$_src")"
+  [ "${_src#/}" = "$_src" ] && _src="$_d/$_src"
+done
+BIN="$(cd -P "$(dirname "$_src")/bin" && pwd)"
+
+TARGET="${BIN_DIR:-$HOME/.local/bin}"
+mkdir -p "$TARGET"
+
+for cmd in team-up team-worker team-watch; do
+  ln -sf "$BIN/$cmd" "$TARGET/$cmd"
+  echo "• linked $TARGET/$cmd -> $BIN/$cmd"
+done
+
+case ":$PATH:" in
+  *":$TARGET:"*) ;;
+  *) echo "! $TARGET is not on your PATH — add it:  export PATH=\"$TARGET:\$PATH\"" >&2 ;;
+esac
+
+echo "Done. Run 'team-up' inside a git repo to boot a team."

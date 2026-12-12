@@ -28,16 +28,13 @@ colliding on the same herdr labels.
 
 ## Install
 
-Put `bin/` on your `PATH`, or symlink the commands into a dir already on it:
-
 ```sh
-ln -sf "$PWD/bin/team-up"     ~/.local/bin/team-up
-ln -sf "$PWD/bin/team-worker" ~/.local/bin/team-worker
-ln -sf "$PWD/bin/team-watch"  ~/.local/bin/team-watch
+./install              # symlinks the commands into ~/.local/bin (idempotent)
 ```
 
-The scripts resolve their own location (following symlinks), so the project is
-relocatable: move it anywhere and the symlinks keep working.
+Override the target dir with `BIN_DIR=/some/dir ./bin/install`. The scripts
+resolve their own location (following symlinks), so the project is relocatable:
+move it anywhere and the symlinks keep working.
 
 ## Use
 

@@ -20,13 +20,7 @@ team-watch <agent-name> [timeout-ms]       # block until a worker reaches done/b
 
 ## Install
 
-The scripts resolve their own location through symlinks, so symlink `bin/` onto `PATH` and the project stays relocatable:
-
-```sh
-ln -sf "$PWD/bin/team-up"     ~/.local/bin/team-up
-ln -sf "$PWD/bin/team-worker" ~/.local/bin/team-worker
-ln -sf "$PWD/bin/team-watch"  ~/.local/bin/team-watch
-```
+Run `./install` (at the repo root): it symlinks the three commands into `~/.local/bin` (override `BIN_DIR`), idempotently. The scripts resolve their own location through symlinks, so the project stays relocatable.
 
 ## Architecture
 
