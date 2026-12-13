@@ -63,9 +63,10 @@ path="$(hh_worktree_path "$REPO" "$ws")"
 [ -n "$path" ] && hh_claude_trust "$path"   # pre-accept the trust dialog
 
 rolefile="$(hh_render_role developer "$REPO" "$PREFIX")"
-hh_start_worker "$name" "$pane" "$model" "$rolefile"
-if ! hh_await_ready "$name" 120; then
-  echo "  ! $name did not reach interactive readiness — inspect: herdr agent read $name" >&2
+if ! hh_start_worker "$name" "$pane" "$model" "$rolefile"; then
+  echo "  ! $name failed to start after retries — inspect: herdr pane read $pane" >&2
+elif ! hh_await_ready "$name" 120; then
+  echo "  ! $name started but did not reach interactive readiness — inspect: herdr agent read $name" >&2
 fi
 
 if [ -n "$task" ]; then

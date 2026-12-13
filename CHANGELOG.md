@@ -4,6 +4,10 @@ Newest first, grouped by date (`YYYY-MM-DD`). Each entry is a **what** line (≤
 
 ## 2026-12-12
 
+- Retry `herdr agent start` (up to 3x, 3s apart) so a worker reliably comes up instead of silently failing to launch
+  - why: measured 6/10 first-attempt but 10/10 with retry — fixes the "every other spawn" worker failures
+  - why: root cause is a pane-not-ready race (herdr needs the shell at its prompt), not the bypass prompt
+  - why: trust pre-seed already pre-empts the bypass warning, so spawns boot clean — retry closes the last gap
 - TL role: "design and delegate, don't type" — write the spec + review; workers implement, including scaffolds
   - why: measured A/B — a worker built the same ~12-file scaffold for ~141k working tokens vs ~250-400k lead-seat
   - why: the lead session carries huge context (47M cache-read here) re-read every turn, so typing from it is costly

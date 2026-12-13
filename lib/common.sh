@@ -136,17 +136,26 @@ hh_claude_trust() {
   fi
 }
 
-# hh_start_worker NAME PANE MODEL ROLEFILE — launch a developer Claude in a pane
-# with permissions bypassed (workers are confined to a throwaway worktree). Uses
-# a SHORT start-wait on purpose: if the "Bypass Permissions mode" confirmation
-# blocks startup, herdr never sees readiness, so we want to fall through quickly
-# to hh_await_ready (which answers that prompt) rather than burn the full budget
-# here. Never fatal — callers gate on hh_await_ready.
+# hh_start_worker NAME PANE MODEL ROLEFILE — launch a developer Claude in a pane,
+# retrying the start. A freshly-created worktree pane is sometimes not yet at its
+# shell prompt when `herdr agent start` runs, which fails instantly without even
+# launching Claude (~40% of first attempts in testing — the "every other spawn"
+# failure). herdr refuses fast in that case rather than mis-typing, so a retry
+# once the shell is ready is safe and clears it (10/10 with retries). The
+# bypass-permissions warning is NOT the cause — it is pre-empted by seeding trust
+# (hh_claude_trust), so start boots straight to a ready agent. Returns nonzero
+# only if all attempts fail.
 hh_start_worker() {
-  local name="$1" pane="$2" model="$3" rolefile="$4"
-  herdr agent start "$name" --kind claude --pane "$pane" --timeout 15000 -- \
-    --model "$model" --dangerously-skip-permissions \
-    --append-system-prompt-file "$rolefile" >/dev/null 2>&1 || true
+  local name="$1" pane="$2" model="$3" rolefile="$4" try
+  for try in 1 2 3; do
+    if herdr agent start "$name" --kind claude --pane "$pane" --timeout 120000 -- \
+         --model "$model" --dangerously-skip-permissions \
+         --append-system-prompt-file "$rolefile" >/dev/null 2>&1; then
+      return 0
+    fi
+    sleep 3
+  done
+  return 1
 }
 
 # hh_await_ready NAME [GRACE_S] — block until the agent is interactive_ready,
