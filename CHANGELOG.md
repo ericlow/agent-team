@@ -4,6 +4,10 @@ Newest first, grouped by date (`YYYY-MM-DD`). Each entry is a **what** line (≤
 
 ## 2026-12-12
 
+- Default to Sonnet when no tier is named; opus/haiku must be named explicitly, and opus prints a cost note
+  - why: Opus measured ~2-3x Sonnet working-tokens for often less output, so the cheaper tier should be the default
+  - why: the actor is the TL agent, so the default + role rule are the real levers, not a (weak) confirmation prompt
+  - why: kept autonomous (no hard human gate on opus) per Eric; positional `opus` + cost note is the auditable marker
 - Retry `herdr agent start` (up to 3x, 3s apart) so a worker reliably comes up instead of silently failing to launch
   - why: measured 6/10 first-attempt but 10/10 with retry — fixes the "every other spawn" worker failures
   - why: root cause is a pane-not-ready race (herdr needs the shell at its prompt), not the bypass prompt

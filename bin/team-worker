@@ -28,11 +28,15 @@ PREFIX="$(hh_prefix "$REPO")"
 prefix_lc="$(printf '%s' "$PREFIX" | tr '[:upper:]' '[:lower:]')"
 BASE="$(hh_base_branch "$REPO")"
 
-tier="${1:-}"; task="${2:-}"; hint="${3:-}"
-if ! tm="$(hh_tier "$tier")"; then
-  echo "usage: team-worker <opus|sonnet|haiku> [\"<task>\"] [TICKET-NNN|branch-hint]" >&2; exit 1
+# Tier is optional and defaults to sonnet; opus/haiku must be named explicitly.
+# If the first arg is not a tier, it is the task.
+if hh_tier "${1:-}" >/dev/null 2>&1; then
+  tier="$1"; task="${2:-}"; hint="${3:-}"
+else
+  tier="sonnet"; task="${1:-}"; hint="${2:-}"
 fi
-model="${tm%% *}"; mp="${tm##* }"
+tm="$(hh_tier "$tier")"; model="${tm%% *}"; mp="${tm##* }"
+[ "$tier" = "opus" ] && echo "⚠ Opus (~2-3x Sonnet working-tokens, often less output) — reserve for hard/architectural/risky work." >&2
 
 hh_server_running || {
   echo "herdr server is not running — start herdr first." >&2; exit 1; }

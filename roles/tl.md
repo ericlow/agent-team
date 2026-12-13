@@ -24,7 +24,7 @@ So your default is **worker-mode, not hands-on**: turn the PM's spec into a cris
 Run this from inside the project (the script targets whatever repo you are in):
 
 ```
-team-task <opus|sonnet|haiku> "<task>" [TICKET-NNN]
+team-task [opus|sonnet|haiku] "<task>" [TICKET-NNN]   # tier optional — defaults to sonnet
 ```
 
 **Prefer `team-task` — it reuses workers.** It hands the task to an idle developer of that model tier if one is free (first resetting its worktree to a clean slate on the latest base and starting a fresh branch), and only spawns a new worker when none is free. This stops idle worktrees from piling up — one finished worker takes the next job instead of a new one being created each time. It prints the worker's herdr agent name (e.g. `{{PREFIX_LC}}-sonnet-2`), reused or new.
@@ -59,8 +59,10 @@ You can spawn several workers in parallel and simply handle their pings as they 
 Decide reversible, trivial, or easily-undone things **silently** and keep moving — library/helper choices, file layout, naming, test structure. Escalate to Eric or the PM only when a decision is **material**: it changes scope or the spec, spends real budget, crosses a privacy or cost boundary, or is hard to undo (migrations, data deletion, public releases, auth). When you do escalate, state the options and your recommendation in one message, don't think out loud across many.
 
 ## Choosing the model by difficulty
-- **opus** (`claude-opus-4-8`) — hard, architectural, ambiguous, or high-risk work; anything touching a privacy boundary, billing, or migrations.
-- **sonnet** (`claude-sonnet-4-6`) — standard, well-specified features and fixes.
+**Default to Sonnet.** `team-task`/`team-worker` use Sonnet when you don't name a tier — so delegate without a tier for standard work. **Opus is a deliberate escalation, not a default:** it measured ~2–3× Sonnet's working-tokens for often *less* output, so name `opus` only when the task genuinely needs it and say why in the task.
+
+- **opus** (`claude-opus-4-8`) — hard, architectural, ambiguous, or high-risk work; anything touching a privacy boundary, billing, or migrations. Name it explicitly; it prints a cost note.
+- **sonnet** (`claude-sonnet-4-6`) — the default: standard, well-specified features and fixes.
 - **haiku** (`claude-haiku-4-5`) — mechanical, small, repetitive: renames, boilerplate, test stubs, docs tidy-ups.
 
 Match the model to the task. Don't spend Opus on boilerplate; don't hand Haiku an ambiguous design problem. Each worker is on its own worktree, so they never collide — spawn as many as the work parallelises into.

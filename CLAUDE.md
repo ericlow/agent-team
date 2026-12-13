@@ -19,8 +19,8 @@ Use one why bullet for routine fixes; use two or three when the change **shifts 
 
 ```sh
 team-up                                    # boot PM + TL + REVIEW for the current repo (idempotent)
-team-task <opus|sonnet|haiku> "<task>" [TICKET-NNN] [--new]  # reuse-first: hand task to an idle worker, else spawn
-team-worker <opus|sonnet|haiku> "<task>" [TICKET-NNN]        # explicit always-new: spawn a developer on its own worktree
+team-task [opus|sonnet|haiku] "<task>" [TICKET-NNN] [--new]  # reuse-first (tier optional, defaults sonnet); else spawn
+team-worker [opus|sonnet|haiku] "<task>" [TICKET-NNN]        # explicit always-new (tier optional, defaults sonnet)
 team-pool                                  # show free vs busy workers per model tier for the current repo
 team-watch <agent-name> [timeout-ms] [--notify <tl>]         # block until a worker settles (auto-started by the two above)
 ```
@@ -54,7 +54,7 @@ Run `./install` (at the repo root): it symlinks the three commands into `~/.loca
 
 - **Communication topology is enforced by the role prompts, not code:** PM talks only to TL and Eric; TL talks to Eric, PM, and developers; developers report up to the TL; the reviewer posts reviews in its own pane for Eric. Workers always push a `DONE`/`BLOCKED`/`NEEDS-REVIEW` message to the TL as their final action. **The backstop is automatic:** `team-task`/`team-worker` background `team-watch` (via `hh_backstop`), which does a two-phase wait (let the worker go `working`, then block until it settles) and, with `--notify <tl>`, pings the TL agent on completion — so the TL is woken without having to launch the watch itself.
 
-- **Model tiers** map to difficulty: `opus` = hard/architectural/risky, `sonnet` = standard features, `haiku` = mechanical. The TL chooses per task.
+- **Model tiers** map to difficulty: `opus` = hard/architectural/risky, `sonnet` = standard features, `haiku` = mechanical. **Sonnet is the default** — `team-task`/`team-worker` default to it when no tier is named (first arg isn't a known tier ⇒ it's the task); `opus`/`haiku` must be named, and `opus` prints a cost note. Rationale: Opus measured ~2–3× Sonnet working-tokens for often less output. The default + the role rule are the real levers (friction on an agent is weak); the tool does not hard-gate Opus — the TL stays autonomous.
 
 - **Operating doctrine lives in the role prompts, backed by measured evidence** (see `CHANGELOG.md` 2026-12-12 and the originating writeups). Three rules the TL role encodes, worth preserving if you edit `roles/`: (1) **design and delegate, don't type** — the lead seat carries expensive context (a scaffold cost ~141k worker tokens vs ~250–400k from the lead), so the TL writes specs + reviews and workers implement, including scaffolds; (2) **decompose and parallelize by default**, solo only for a single tightly-coupled unit, landing a contract-first keystone (shared interfaces/schema) before fan-out; (3) **surface only material decisions** — PM/TL decide reversible/trivial things silently and escalate only scope/budget/privacy/irreversible calls. These are deliberate, not stylistic; keep the evidence attached when revising them.
 
