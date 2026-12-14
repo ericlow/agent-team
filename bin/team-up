@@ -2,10 +2,11 @@
 # team-up — boot the standing agent roster for the current project (idempotent).
 #
 # Targets whatever git repo you are standing in. Ensures a Product Manager, a
-# Tech Lead and a Code Reviewer each exist, all Opus, as a herdr workspace in
-# that checkout with a running Claude agent in their role. Agents are labeled
-# with a two-letter prefix from the project folder (hyperhat -> HY, so HY_PM,
-# HY_TL, HY_REVIEW). Safe to run repeatedly: existing agents are left alone.
+# Tech Lead and a Code Reviewer (all Opus) plus an adversarial QE (Sonnet, rooted
+# in qa/) each exist as a herdr workspace with a running Claude agent in their
+# role. Agents are labeled with a two-letter prefix from the project folder
+# (hyperhat -> HY, so HY_PM, HY_TL, HY_REVIEW, HY_QE). Safe to run repeatedly:
+# existing agents are left alone.
 set -euo pipefail
 
 # Resolve this script's real directory, even when invoked via a PATH symlink,
@@ -30,59 +31,22 @@ ROSTER=(
 hh_server_running || {
   echo "herdr server is not running — start herdr first, then re-run team-up." >&2; exit 1; }
 
-ws_field() { # label, jq-expr -> value for that workspace
-  herdr workspace list | jq -r --arg l "$1" ".result.workspaces[] | select(.label==\$l) | $2" | head -1
-}
-
-ensure() {
-  local label="$1" model="$2" role="$3"
-  local name; name="$(echo "$label" | tr 'A-Z' 'a-z' | tr '_' '-')"   # <PREFIX>_PM -> <prefix>-pm
-
-  local ws status pane
-  ws="$(ws_field "$label" '.workspace_id')"
-
-  if [ -n "$ws" ]; then
-    status="$(ws_field "$label" '.agent_status')"
-    case "$status" in
-      idle|working|blocked|done)
-        echo "• $label already up ($status) in $ws"; return;;
-    esac
-    pane="$(herdr pane list --workspace "$ws" | jq -r '.result.panes[0].pane_id')"
-    echo "• $label exists ($ws) with no agent — starting $model"
-  else
-    local create
-    create="$(herdr workspace create --cwd "$REPO" --label "$label" --no-focus)"
-    pane="$(printf '%s' "$create" | jq -r '
-      .result.root_pane.pane_id // .result.root_pane //
-      .result.pane.pane_id // .result.pane // empty')"
-    echo "• created $label — starting $model"
-  fi
-
-  [ -n "$pane" ] || { echo "  ! could not resolve a pane for $label" >&2; return 1; }
-  local rolefile; rolefile="$(hh_render_role "$role" "$REPO" "$PREFIX")"
-  # 120s startup budget: opus + a stack of MCP servers can take well over the
-  # 30s default to reach interactive readiness.
-  if herdr agent start "$name" --kind claude --pane "$pane" --timeout 120000 -- \
-       --model "$model" --append-system-prompt-file "$rolefile" >/dev/null; then
-    echo "  started $name"
-  else
-    echo "  ! $name failed to start — inspect the pane: herdr pane read $pane" >&2
-    return 1
-  fi
-}
-
 echo "Booting the ${PREFIX} team in $REPO"
 fails=0
 for row in "${ROSTER[@]}"; do
   read -r suffix model role <<<"$row"
   # One agent's failure must not abort the rest of the roster.
-  ensure "${PREFIX}_${suffix}" "$model" "$role" \
+  hh_ensure_standing "${PREFIX}_${suffix}" "$model" "$role" "$REPO" "$PREFIX" \
     || { fails=$((fails + 1)); echo "  (continuing past ${suffix})" >&2; }
 done
+# Adversarial QE, rooted in qa/ (sets up the qa/ directory on first boot).
+hh_ensure_qe "$REPO" "$PREFIX" \
+  || { fails=$((fails + 1)); echo "  (continuing past QE)" >&2; }
 
 echo
 echo "Roster:"
 herdr agent list | jq -r '.result.agents[] | "  \(.workspace_id)  \(.terminal_title_stripped)  [\(.agent_status)]"'
 echo
 [ "$fails" -eq 0 ] || echo "⚠ ${fails} agent(s) did not start — see messages above; re-run team-up to retry." >&2
-echo "${PREFIX}_TL can now spawn developers:  team-worker <opus|sonnet|haiku> \"<task>\" [TICKET-NNN]"
+echo "${PREFIX}_TL can now delegate:  team-task [opus|sonnet|haiku] \"<task>\" [TICKET-NNN]"
+echo "${PREFIX}_QE verifies from qa/ — devs demo + drop a black-box tool there, QE writes qa/spec.md."

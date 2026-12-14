@@ -10,6 +10,8 @@ workers on isolated worktrees.
 - `bin/team-up` — boot the standing roster for the current repo (idempotent).
 - `bin/team-task` — hand a task to a developer, **reusing an idle worker** when one is free (the command the TL reaches for).
 - `bin/team-worker` — spawn one developer on its own git worktree (the explicit always-new path).
+- `bin/team-dev-qe` — boot a developer worker + an adversarial QE (the day-to-day workhorse).
+- `bin/team-pm-dev-qe` — boot a PM + developer worker + QE (feature work needing product direction).
 - `bin/team-pool` — show free vs busy developer workers per model tier for the current repo.
 - `bin/team-watch` — backstop that wakes the Tech Lead when a worker goes quiet (started automatically by the two above).
 - `lib/common.sh` — shared helpers (repo + prefix + base-branch detection, role rendering, the worker pool).
@@ -67,5 +69,25 @@ finishes — no manual backstop step.
 Because a reused session carries its prior-task context, keep each task
 self-contained; the worker is instructed to confirm a clean worktree on the
 latest base before starting.
+
+### Adversarial QE
+
+A **Quality Engineer** verifies behaviour from *outside* the code — its job is
+to find failures, not confirm success. It works only from a live **demo** and a
+negotiated **agreement** (`qa/spec.md`), never the source, and its instructions
+deliberately prescribe no verification method — it figures out its own, which is
+what catches failures the dev didn't anticipate. It reports `[PASS]/[FAIL]/[WARN]`
+with evidence per check; blockers gate the merge.
+
+QE boots rooted in `<project>/qa/` — an empty directory (no source) with a
+symlinked `.env` for DB credentials. The feature-owning dev drops a runnable
+**black-box tool** into `qa/` and runs the demo; QE verifies the live system and
+datastore independently. QE rides along in three modes:
+
+```sh
+team-up                      # full standing team, now incl. QE
+team-dev-qe "fix X"          # dev worker + QE — the day-to-day workhorse
+team-pm-dev-qe "build Y"     # PM + dev worker + QE
+```
 
 Requires `herdr` (running), `git`, `jq`, and the `gh` CLI (for the reviewer).

@@ -43,5 +43,15 @@ case "$role" in
         deny "Reviewer role: no pushing, merging, or approving. Review and report only."
       fi
     fi ;;
+  qe)
+    # QE verifies from outside — it may write within qa/ (spec.md, reports, tools)
+    # but must not edit the application source.
+    if is_edit "$tool"; then
+      f="$(printf '%s' "$input" | jq -r '.tool_input.file_path // .tool_input.path // empty' 2>/dev/null || true)"
+      case "$f" in
+        ""|*/qa/*) ;;   # no path, or within qa/ — allowed
+        *) deny "QE role: verify, don't edit source. You may only write under qa/." ;;
+      esac
+    fi ;;
 esac
 exit 0

@@ -18,9 +18,11 @@ Use one why bullet for routine fixes; use two or three when the change **shifts 
 ## Commands
 
 ```sh
-team-up                                    # boot PM + TL + REVIEW for the current repo (idempotent)
+team-up                                    # boot PM + TL + REVIEW + QE for the current repo (idempotent)
 team-task [opus|sonnet|haiku] "<task>" [TICKET-NNN] [--new]  # reuse-first (tier optional, defaults sonnet); else spawn
 team-worker [opus|sonnet|haiku] "<task>" [TICKET-NNN]        # explicit always-new (tier optional, defaults sonnet)
+team-dev-qe [opus|sonnet|haiku] "<task>" [TICKET-NNN]        # dev worker + adversarial QE (the day-to-day workhorse)
+team-pm-dev-qe [opus|sonnet|haiku] "<task>" [TICKET-NNN]     # PM + dev worker + QE (feature work needing direction)
 team-pool                                  # show free vs busy workers per model tier for the current repo
 team-watch <agent-name> [timeout-ms] [--notify <tl>]         # block until a worker settles (auto-started by the two above)
 ```
@@ -58,8 +60,12 @@ Run `./install` (at the repo root): it symlinks the three commands into `~/.loca
 
 - **Operating doctrine lives in the role prompts, backed by measured evidence** (see `CHANGELOG.md` 2026-12-12 and the originating writeups). Three rules the TL role encodes, worth preserving if you edit `roles/`: (1) **design and delegate, don't type** — the lead seat carries expensive context (a scaffold cost ~141k worker tokens vs ~250–400k from the lead), so the TL writes specs + reviews and workers implement, including scaffolds; (2) **decompose and parallelize by default**, solo only for a single tightly-coupled unit, landing a contract-first keystone (shared interfaces/schema) before fan-out; (3) **surface only material decisions** — PM/TL decide reversible/trivial things silently and escalate only scope/budget/privacy/irreversible calls. These are deliberate, not stylistic; keep the evidence attached when revising them.
 
+- **Adversarial QE verifies behaviour from outside the code** (`roles/qe.md`). A QE's job is to *find failures*, working only from a live demo and a negotiated agreement (`qa/spec.md`) — **never the source** (reading the implementation validates what the code does, not what it should). It engages in three phases: demo → agreement (QE drives the verifiable contract, writes `spec.md`) → independent verification; with no `spec.md` it refuses (`[BLOCKED]: no agreement`). **Scoping:** QE is a Sonnet agent whose cwd is `<repo>/qa/` — `hh_ensure_qe` renders `roles/qe.md` into `qa/CLAUDE.md` (the single source of truth, auto-loaded via cwd — **not** `--append-system-prompt-file` like other roles) and symlinks `../.env` for DB creds. The empty `qa/` is the isolation. It runs with `--dangerously-skip-permissions` so it can execute verification tools unattended, and `team-guard`'s `qe` case blocks edits outside `qa/`. **The contract:** the feature-owning dev drops a runnable *black-box tool* into `qa/` and runs the demo; QE verifies independently — the deployed/live system + DB, never the dev's branch. Key constraint when editing `roles/qe.md`: **state role/stance/output format only, never a verification method** — an adversary that picks its own approach catches what the dev didn't anticipate. Caveat: cwd=`qa/` means Claude still auto-loads the repo-root `CLAUDE.md` as ambient context, so true source-isolation is role-enforced, not sandboxed.
+
+- **Three team modes** boot different rosters for the same repo, all via the shared `hh_ensure_standing`/`hh_ensure_qe` helpers: `team-up` (PM+TL+Reviewer+QE, standing), `team-dev-qe` (a dev worker + QE — the day-to-day workhorse), `team-pm-dev-qe` (PM + dev worker + QE). The two QE modes `exec` `team-task` for the dev after prepending the QE-handoff (provide a black-box tool + demo, negotiate `spec.md`); in them there is no TL, so dev/QE coordinate directly and report to Eric.
+
 ## team-guard (role permission hook)
 
-`bin/team-guard` is a Claude Code **PreToolUse hook** that hard-blocks tools a role may not use: PM and reviewer cannot Edit/Write; reviewer additionally cannot `git push`/`merge` or `gh pr merge`/`--approve`. It identifies the role by reading `~/.local/state/agent-team/roles/<HERDR_WORKSPACE_ID>`; an absent file means "not a team agent" and everything is allowed.
+`bin/team-guard` is a Claude Code **PreToolUse hook** that hard-blocks tools a role may not use: PM and reviewer cannot Edit/Write; reviewer additionally cannot `git push`/`merge` or `gh pr merge`/`--approve`; QE may write only under `qa/`, never application source. It identifies the role by reading `~/.local/state/agent-team/roles/<HERDR_WORKSPACE_ID>`; an absent file means "not a team agent" and everything is allowed.
 
-Note: as of now `team-guard` is untracked and **nothing writes that role-state file yet** — its header says `team-up`/`team-worker` should stamp it at start, but they don't. Wiring that stamping (and registering the hook in the target repo's settings) is the missing piece if you're working on the guard.
+Note: **nothing writes that role-state file yet** — the header says `team-up`/`team-worker` should stamp it at start, but they don't, and the hook isn't registered in any settings. So the guard (including the QE edit-block) is currently **dormant**; QE's source-isolation is enforced by its role prompt and empty `qa/` cwd until the stamping + hook registration are wired.

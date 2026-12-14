@@ -146,11 +146,13 @@ hh_claude_trust() {
 # (hh_claude_trust), so start boots straight to a ready agent. Returns nonzero
 # only if all attempts fail.
 hh_start_worker() {
-  local name="$1" pane="$2" model="$3" rolefile="$4" try
+  local name="$1" pane="$2" model="$3" rolefile="${4:-}" try
+  local append=()
+  [ -n "$rolefile" ] && append=(--append-system-prompt-file "$rolefile")
   for try in 1 2 3; do
     if herdr agent start "$name" --kind claude --pane "$pane" --timeout 120000 -- \
          --model "$model" --dangerously-skip-permissions \
-         --append-system-prompt-file "$rolefile" >/dev/null 2>&1; then
+         "${append[@]+"${append[@]}"}" >/dev/null 2>&1; then
       return 0
     fi
     sleep 3
@@ -275,4 +277,99 @@ hh_find_idle_worker() {
 $labels
 EOF
   return 1
+}
+
+# ----------------------------------------------------------------------------
+# Standing-agent + QE boot helpers (used by team-up, team-dev-qe, team-pm-dev-qe).
+# ----------------------------------------------------------------------------
+
+# hh_ws_field LABEL JQEXPR -> one field of the herdr workspace with that label.
+hh_ws_field() {
+  herdr workspace list | jq -r --arg l "$1" ".result.workspaces[] | select(.label==\$l) | $2" | head -1
+}
+
+# hh_ensure_standing LABEL MODEL ROLE REPO PREFIX — ensure a standing agent
+# (PM/TL/REVIEW) exists in the repo checkout with its role appended. Idempotent:
+# a running agent is left alone. Returns nonzero if it had to start one and failed.
+hh_ensure_standing() {
+  local label="$1" model="$2" role="$3" repo="$4" prefix="$5"
+  local name; name="$(printf '%s' "$label" | tr 'A-Z' 'a-z' | tr '_' '-')"
+  local ws status pane create
+  ws="$(hh_ws_field "$label" '.workspace_id')"
+  if [ -n "$ws" ]; then
+    status="$(hh_ws_field "$label" '.agent_status')"
+    case "$status" in
+      idle|working|blocked|done) echo "• $label already up ($status) in $ws"; return 0;;
+    esac
+    pane="$(herdr pane list --workspace "$ws" | jq -r '.result.panes[0].pane_id')"
+    echo "• $label exists ($ws) with no agent — starting $model"
+  else
+    create="$(herdr workspace create --cwd "$repo" --label "$label" --no-focus)"
+    pane="$(printf '%s' "$create" | jq -r '
+      .result.root_pane.pane_id // .result.root_pane // .result.pane.pane_id // .result.pane // empty')"
+    echo "• created $label — starting $model"
+  fi
+  [ -n "$pane" ] || { echo "  ! could not resolve a pane for $label" >&2; return 1; }
+  local rolefile; rolefile="$(hh_render_role "$role" "$repo" "$prefix")"
+  if herdr agent start "$name" --kind claude --pane "$pane" --timeout 120000 -- \
+       --model "$model" --append-system-prompt-file "$rolefile" >/dev/null; then
+    echo "  started $name"
+  else
+    echo "  ! $name failed to start — inspect the pane: herdr pane read $pane" >&2
+    return 1
+  fi
+}
+
+# hh_qa_setup REPO PREFIX -> prepare and echo <repo>/qa/ for the QE agent:
+# create it, render roles/qe.md into qa/CLAUDE.md (QE's scoped instructions,
+# auto-loaded because QE's cwd is qa/), and symlink the project's .env for DB
+# credentials. The dir deliberately holds no source — that is the isolation;
+# feature-specific black-box tools are dropped in here by the developer.
+hh_qa_setup() {
+  local repo="$1" prefix="$2" lc qa
+  lc="$(printf '%s' "$prefix" | tr '[:upper:]' '[:lower:]')"
+  qa="$repo/qa"
+  mkdir -p "$qa"
+  sed -e "s#{{REPO}}#${repo}#g" \
+      -e "s#{{PREFIX}}#${prefix}#g" \
+      -e "s#{{PREFIX_LC}}#${lc}#g" \
+      -e "s#{{PM}}#${lc}-pm#g" \
+      -e "s#{{TL}}#${lc}-tl#g" \
+      "$ROLES_DIR/qe.md" > "$qa/CLAUDE.md"
+  [ -e "$qa/.env" ] || { [ -e "$repo/.env" ] && ln -s ../.env "$qa/.env" 2>/dev/null; }
+  printf '%s' "$qa"
+}
+
+# hh_ensure_qe REPO PREFIX — ensure the adversarial QE agent is up, rooted in
+# <repo>/qa/ so it loads qa/CLAUDE.md and has no ambient source. Sonnet; runs
+# with permissions bypassed (via hh_start_worker) so it can execute verification
+# tools unattended; no role is appended — qa/CLAUDE.md is the single source of
+# truth. Idempotent.
+hh_ensure_qe() {
+  local repo="$1" prefix="$2"
+  local label="${prefix}_QE" name qa ws status pane create
+  name="$(printf '%s' "$prefix" | tr '[:upper:]' '[:lower:]')-qe"
+  qa="$(hh_qa_setup "$repo" "$prefix")"
+  ws="$(hh_ws_field "$label" '.workspace_id')"
+  if [ -n "$ws" ]; then
+    status="$(hh_ws_field "$label" '.agent_status')"
+    case "$status" in
+      idle|working|blocked|done) echo "• $label already up ($status) in $ws"; return 0;;
+    esac
+    pane="$(herdr pane list --workspace "$ws" | jq -r '.result.panes[0].pane_id')"
+    echo "• $label exists ($ws) with no agent — starting QE"
+  else
+    create="$(herdr workspace create --cwd "$qa" --label "$label" --no-focus)"
+    pane="$(printf '%s' "$create" | jq -r '
+      .result.root_pane.pane_id // .result.root_pane // .result.pane.pane_id // .result.pane // empty')"
+    echo "• created $label (cwd $qa) — starting QE"
+  fi
+  [ -n "$pane" ] || { echo "  ! could not resolve a pane for $label" >&2; return 1; }
+  hh_claude_trust "$qa"
+  if hh_start_worker "$name" "$pane" "claude-sonnet-4-6" ""; then
+    echo "  started $name (adversarial QE, Sonnet, rooted in qa/)"
+  else
+    echo "  ! $name failed to start — inspect the pane: herdr pane read $pane" >&2
+    return 1
+  fi
 }

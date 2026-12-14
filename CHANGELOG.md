@@ -2,6 +2,20 @@
 
 Newest first, grouped by date (`YYYY-MM-DD`). Each entry is a **what** line (≤120 chars) plus an indented **why** line (≤120 chars).
 
+## 2026-12-14
+
+- Add adversarial QE role (`roles/qe.md`); `team-up` now also boots QE — it verifies behaviour from outside the code
+  - why: downstream checks (row counts, logs) can pass even when the scraper silently returns 0 items from a source
+  - why: QE works from a demo + written agreement (`qa/spec.md`), never source — it checks what the code *should* do
+  - why: its instructions prescribe no verification method on purpose, so it finds failures the dev didn't anticipate
+- Add `team-dev-qe` (dev worker + QE) and `team-pm-dev-qe` (PM + dev + QE) modes; tier defaults to Sonnet
+  - why: most changes need verification but not the full standing team; `team-dev-qe` is the day-to-day workhorse
+- QE boots in `<project>/qa/` (rendered from `roles/qe.md`) with a symlinked `.env`; dev drops a black-box tool there
+  - why: the feature-owning team must give QE a runnable way to exercise it without exposing source (black box + demo)
+  - why: an empty `qa/` as QE's cwd is the isolation — one source of truth (qa/CLAUDE.md), no ambient implementation
+- team-guard: the `qe` role may write only under `qa/`, never application source (dormant until the guard is wired)
+  - why: QE must write `spec.md`/reports yet stay adversarially separated from the implementation it verifies
+
 ## 2026-12-12
 
 - Default to Sonnet when no tier is named; opus/haiku must be named explicitly, and opus prints a cost note

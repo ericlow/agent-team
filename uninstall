@@ -16,7 +16,7 @@ BIN="$(cd -P "$(dirname "$_src")/bin" && pwd)"
 TARGET="${BIN_DIR:-$HOME/.local/bin}"
 
 echo "Removing team commands from $TARGET/."
-for cmd in team-up team-task team-worker team-watch team-pool; do
+for cmd in team-up team-task team-worker team-watch team-pool team-dev-qe team-pm-dev-qe; do
   link="$TARGET/$cmd"
   if [ -L "$link" ] && [ "$(readlink "$link")" = "$BIN/$cmd" ]; then
     rm "$link"; echo "• removed $link"

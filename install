@@ -18,7 +18,7 @@ TARGET="${BIN_DIR:-$HOME/.local/bin}"
 echo "Installing team commands to $TARGET/ so they're runnable anywhere on your PATH."
 mkdir -p "$TARGET"
 
-for cmd in team-up team-task team-worker team-watch team-pool; do
+for cmd in team-up team-task team-worker team-watch team-pool team-dev-qe team-pm-dev-qe; do
   ln -sf "$BIN/$cmd" "$TARGET/$cmd"
   echo "• $cmd -> $TARGET/$cmd"
 done
