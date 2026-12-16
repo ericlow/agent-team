@@ -5,7 +5,7 @@
 # and the QE verifies from outside the code; they coordinate directly and report
 # to Eric. The QE Handoff Contract they follow lives in their role prompts.
 #
-#   team-dev-qe [opus|sonnet|haiku]        # tier picks the dev's model; defaults to sonnet
+#   team-dev-qe [opus|sonnet|haiku]        # tier picks the dev's model; defaults to opus
 set -euo pipefail
 
 _src="${BASH_SOURCE[0]}"
@@ -19,10 +19,11 @@ SELF_DIR="$(cd -P "$(dirname "$_src")" && pwd)"
 REPO="$(hh_repo)"
 PREFIX="$(hh_prefix "$REPO")"
 
-# Only a tier is accepted, and it is optional (defaults to sonnet).
-tier="${1:-sonnet}"
+# Only a tier is accepted, and it is optional. Defaults to opus: with no TL, the
+# dev is also the lead (owns design + integration), which is lead-tier work.
+tier="${1:-opus}"
 if ! hh_tier "$tier" >/dev/null 2>&1; then
-  echo "usage: team-dev-qe [opus|sonnet|haiku]   (tier picks the dev's model; defaults to sonnet)" >&2; exit 1
+  echo "usage: team-dev-qe [opus|sonnet|haiku]   (tier picks the dev's model; defaults to opus)" >&2; exit 1
 fi
 
 hh_server_running || {
