@@ -1,27 +1,29 @@
 #!/usr/bin/env bash
 # uninstall — remove the agent-team command symlinks (mirror of ./install).
 #
-# Removes team-up/team-worker/team-watch from the install dir, but only when
-# they are symlinks pointing back at this repo — never touches unrelated files.
+# Removes the console-script symlinks from the install dir, but only when they
+# point back into this repo's venv — never touches unrelated files. Leaves the
+# venv itself in place (delete .venv/ by hand if you want a clean slate).
 set -euo pipefail
 
-# Resolve this script's project root, following symlinks.
 _src="${BASH_SOURCE[0]}"
 while [ -h "$_src" ]; do
   _d="$(cd -P "$(dirname "$_src")" && pwd)"; _src="$(readlink "$_src")"
   [ "${_src#/}" = "$_src" ] && _src="$_d/$_src"
 done
-BIN="$(cd -P "$(dirname "$_src")/bin" && pwd)"
+ROOT="$(cd -P "$(dirname "$_src")" && pwd)"
 
+VENV="$ROOT/.venv"
 TARGET="${BIN_DIR:-$HOME/.local/bin}"
+CMDS=(team-up team-task team-worker team-watch team-pool team-dev-qe team-pm-dev-qe)
 
-echo "Removing team commands from $TARGET/."
-for cmd in team-up team-task team-worker team-watch team-pool team-dev-qe team-pm-dev-qe; do
-  link="$TARGET/$cmd"
-  if [ -L "$link" ] && [ "$(readlink "$link")" = "$BIN/$cmd" ]; then
+echo "Removing agent-team commands from $TARGET/."
+for c in "${CMDS[@]}"; do
+  link="$TARGET/$c"
+  if [ -L "$link" ] && [ "$(readlink "$link")" = "$VENV/bin/$c" ]; then
     rm "$link"; echo "• removed $link"
   elif [ -e "$link" ]; then
-    echo "• skipped $link (not a link to this repo)"
+    echo "• skipped $link (not a link to this repo's venv)"
   fi
 done
-echo "Done."
+echo "Done. (The venv at $VENV is left in place.)"
