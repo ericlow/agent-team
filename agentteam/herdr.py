@@ -71,6 +71,13 @@ def agents() -> list[dict]:
     return _result(run("agent", "list"), "agents")
 
 
+def agent_by_name(name: str) -> dict | None:
+    for a in agents():
+        if a.get("name") == name:
+            return a
+    return None
+
+
 def worktrees(cwd: str) -> list[dict]:
     return _result(run("worktree", "list", "--cwd", cwd), "worktrees")
 

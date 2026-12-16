@@ -15,14 +15,14 @@ dependencies = []
 dev = ["pytest>=7"]
 
 [project.scripts]
-# Console entry points replace the bin/ symlinks. Wired as cli.py lands.
-# team-up        = "agentteam.cli:team_up"
-# team-task      = "agentteam.cli:team_task"
-# team-worker    = "agentteam.cli:team_worker"
-# team-pool      = "agentteam.cli:team_pool"
-# team-watch     = "agentteam.cli:team_watch"
-# team-dev-qe    = "agentteam.cli:team_dev_qe"
-# team-pm-dev-qe = "agentteam.cli:team_pm_dev_qe"
+# Console entry points replace the bin/ symlinks (team-guard stays bash).
+team-up        = "agentteam.cli:team_up"
+team-task      = "agentteam.cli:team_task"
+team-worker    = "agentteam.cli:team_worker"
+team-pool      = "agentteam.cli:team_pool"
+team-watch     = "agentteam.cli:team_watch"
+team-dev-qe    = "agentteam.cli:team_dev_qe"
+team-pm-dev-qe = "agentteam.cli:team_pm_dev_qe"
 
 [tool.setuptools]
 packages = ["agentteam"]
