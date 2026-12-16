@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
-# install — symlink the agent-team commands onto PATH (idempotent).
+# install — set up the agent-team Python CLI and put its commands on PATH.
 #
-# Links bin/team-up, bin/team-worker and bin/team-watch into a dir on your
-# PATH (default ~/.local/bin, override with BIN_DIR=...). Safe to re-run.
+# Creates a venv, installs the package (editable, so repo edits apply live), and
+# symlinks the console scripts into a dir on your PATH (default ~/.local/bin,
+# override with BIN_DIR=...). Idempotent. team-guard stays a bash hook in bin/
+# and is NOT a PATH command, so it is not linked here.
 set -euo pipefail
 
 # Resolve this script's project root, following symlinks.
@@ -11,16 +13,22 @@ while [ -h "$_src" ]; do
   _d="$(cd -P "$(dirname "$_src")" && pwd)"; _src="$(readlink "$_src")"
   [ "${_src#/}" = "$_src" ] && _src="$_d/$_src"
 done
-BIN="$(cd -P "$(dirname "$_src")/bin" && pwd)"
+ROOT="$(cd -P "$(dirname "$_src")" && pwd)"
 
+VENV="$ROOT/.venv"
 TARGET="${BIN_DIR:-$HOME/.local/bin}"
+CMDS=(team-up team-task team-worker team-watch team-pool team-dev-qe team-pm-dev-qe)
 
-echo "Installing team commands to $TARGET/ so they're runnable anywhere on your PATH."
+echo "Installing agent-team (Python) from $ROOT ..."
+[ -d "$VENV" ] || python3 -m venv "$VENV"
+"$VENV/bin/pip" install -q --upgrade pip >/dev/null 2>&1 || true
+"$VENV/bin/pip" install -q -e "$ROOT"
+
+echo "Linking commands into $TARGET/ so they're runnable anywhere on your PATH."
 mkdir -p "$TARGET"
-
-for cmd in team-up team-task team-worker team-watch team-pool team-dev-qe team-pm-dev-qe; do
-  ln -sf "$BIN/$cmd" "$TARGET/$cmd"
-  echo "• $cmd -> $TARGET/$cmd"
+for c in "${CMDS[@]}"; do
+  ln -sf "$VENV/bin/$c" "$TARGET/$c"
+  echo "• $c -> $VENV/bin/$c"
 done
 
 case ":$PATH:" in
@@ -28,4 +36,4 @@ case ":$PATH:" in
   *) echo "! $TARGET is not on your PATH — add it:  export PATH=\"$TARGET:\$PATH\"" >&2 ;;
 esac
 
-echo "Done. Run 'team-up' inside a git repo to boot a team."
+echo "Done. Run 'team-up' inside a git repo to boot a team. (team-guard stays a bash hook in bin/.)"

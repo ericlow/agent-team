@@ -7,15 +7,17 @@ workers on isolated worktrees.
 
 ## Layout
 
-- `bin/team-up` — boot the standing roster for the current repo (idempotent).
-- `bin/team-task` — hand a task to a developer, **reusing an idle worker** when one is free (the command the TL reaches for).
-- `bin/team-worker` — spawn one developer on its own git worktree (the explicit always-new path).
-- `bin/team-dev-qe` — boot (idle) one developer worker + an adversarial QE (the day-to-day workhorse).
-- `bin/team-pm-dev-qe` — boot (idle) a PM + one developer worker + QE (feature work needing product direction).
-- `bin/team-pool` — show free vs busy developer workers per model tier for the current repo.
-- `bin/team-watch` — backstop that wakes the Tech Lead when a worker goes quiet (started automatically by the two above).
-- `lib/common.sh` — shared helpers (repo + prefix + base-branch detection, role rendering, the worker pool).
-- `roles/` — shared, project-agnostic role prompt templates filled in at boot.
+A Python package (`agentteam/`) installed as console scripts:
+
+- `team-up` — boot the standing roster for the current repo (idempotent).
+- `team-task` — hand a task to a developer, **reusing an idle worker** when one is free (the command the TL reaches for).
+- `team-worker` — spawn one developer on its own git worktree (the explicit always-new path).
+- `team-dev-qe` — boot (idle) one developer worker + an adversarial QE (the day-to-day workhorse).
+- `team-pm-dev-qe` — boot (idle) a PM + one developer worker + QE (feature work needing product direction).
+- `team-pool` — show free vs busy developer workers per model tier for the current repo.
+- `team-watch` — backstop that wakes the Tech Lead when a worker goes quiet (started automatically by the two above).
+
+Modules: `naming` (pure derivation), `herdr` (the single JSON choke point over the herdr CLI), `gitutil`, `startup` (the spawn/retry/await-ready state machine), `pool` (tier-aware selection), `roster` (orchestration), `cli` (entry points). `roles/` holds the project-agnostic role prompt templates filled in at boot. `bin/team-guard` is a bash PreToolUse hook (kept in bash deliberately). `tests/` is a `pytest` suite.
 
 ## How it names things
 
@@ -33,7 +35,7 @@ colliding on the same herdr labels.
 ## Install
 
 ```sh
-./install              # symlinks the commands into ~/.local/bin (idempotent)
+./install              # venv + pip install -e . + symlink the commands into ~/.local/bin (idempotent)
 ./uninstall            # removes those symlinks
 ```
 
@@ -96,4 +98,4 @@ team-pm-dev-qe         # PM + one dev worker + QE
 All three just boot the agents idle — you drive them; the tier (optional,
 default Sonnet) only picks the dev's model.
 
-Requires `herdr` (running), `git`, `jq`, and the `gh` CLI (for the reviewer).
+Requires `herdr` (running), `git`, `python3`, and the `gh` CLI (for the reviewer).

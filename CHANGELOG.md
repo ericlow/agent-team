@@ -2,6 +2,15 @@
 
 Newest first, grouped by date (`YYYY-MM-DD`). Each entry is a **what** line (≤120 chars) plus an indented **why** line (≤120 chars).
 
+## 2026-12-16
+
+- Port the CLI from bash to a Python package (agentteam/); retire the bash scripts + lib/common.sh (keep bin/team-guard)
+  - why: growing stateful orchestration hit recurring bash-only bugs (SIGPIPE, heredoc, arrays) a typed lang avoids
+  - why: gives a real test seam — 32 unit tests (naming, herdr choke point, startup control-flow, pool) bash never had
+  - why: AG_QE independently verified the port (7 PASS, 1 spec-gap WARN) on throwaway repos before bash was removed
+- herdr access goes through one Python choke point (shell=False + json.loads), killing the pipe/SIGPIPE bug class
+- install now creates a venv + pip install -e . + symlinks console scripts; no jq dependency (JSON parsed natively)
+
 ## 2026-12-15
 
 - team-dev-qe / team-pm-dev-qe are now task-less roster-boot commands (like team-up): agents come up idle, you drive
