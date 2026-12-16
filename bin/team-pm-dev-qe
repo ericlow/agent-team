@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# team-pm-dev-qe — boot a Product Manager + a developer worker + an adversarial
-# QE: feature work that needs product direction and independent verification, but
-# not the full standing team. The PM shapes the what/why, the dev implements, the
-# QE verifies from outside. No TL — the PM and dev coordinate directly, the dev
-# and QE run the demo/agreement, and everyone reports to Eric.
+# team-pm-dev-qe — boot a roster of a Product Manager + one developer worker + an
+# adversarial QE. Like team-up, a different composition: product direction and
+# independent verification, but no TL. It only brings the agents up (idle) — you
+# drive them. The PM shapes the what/why, the dev implements, the QE verifies
+# from outside; they coordinate directly and report to Eric. The QE Handoff
+# Contract they follow lives in their role prompts.
 #
-#   team-pm-dev-qe [opus|sonnet|haiku] "<task>" [TICKET-NNN]   # tier defaults to sonnet
+#   team-pm-dev-qe [opus|sonnet|haiku]     # tier picks the dev's model; defaults to sonnet
 set -euo pipefail
 
 _src="${BASH_SOURCE[0]}"
@@ -18,14 +19,11 @@ SELF_DIR="$(cd -P "$(dirname "$_src")" && pwd)"
 
 REPO="$(hh_repo)"
 PREFIX="$(hh_prefix "$REPO")"
-prefix_lc="$(printf '%s' "$PREFIX" | tr '[:upper:]' '[:lower:]')"
 
-if hh_tier "${1:-}" >/dev/null 2>&1; then
-  tier="$1"; task="${2:-}"; ticket="${3:-}"
-else
-  tier="sonnet"; task="${1:-}"; ticket="${2:-}"
+tier="${1:-sonnet}"
+if ! hh_tier "$tier" >/dev/null 2>&1; then
+  echo "usage: team-pm-dev-qe [opus|sonnet|haiku]   (tier picks the dev's model; defaults to sonnet)" >&2; exit 1
 fi
-[ -n "$task" ] || { echo "usage: team-pm-dev-qe [opus|sonnet|haiku] \"<task>\" [TICKET-NNN]  (tier defaults to sonnet)" >&2; exit 1; }
 
 hh_server_running || {
   echo "herdr server is not running — start herdr first." >&2; exit 1; }
@@ -33,13 +31,9 @@ hh_server_running || {
 # Product Manager (Opus, standing in the repo checkout).
 hh_ensure_standing "${PREFIX}_PM" "claude-opus-4-8" "pm" "$REPO" "$PREFIX" \
   || echo "  ! PM did not start — see above." >&2
-# QE (sets up qa/ for the dev's black-box tool + spec.md).
+# QE — also creates qa/, where the dev drops any black-box tool.
 hh_ensure_qe "$REPO" "$PREFIX" || echo "  ! QE did not start — see above." >&2
 
-qe="${prefix_lc}-qe"; pm="${prefix_lc}-pm"
-handoff="You are paired with a Product Manager (\`${pm}\`, for scope/priorities) and an adversarial QE (\`${qe}\`) that verifies your work from OUTSIDE your code — it never reads source, it works from the issue as the contract. Clarify scope with the PM, then satisfy your side of the QE Handoff Contract before handing to QE: (1) code implemented + unit-tested, no known major defects; (2) system DEPLOYED and running at a known location (QE hard-gates if it isn't); (3) the issue states the expectations — how the feature is used, the golden path, what correct output looks like; (4) if bash/curl + DB access aren't enough, drop a runnable black-box tool into ${REPO}/qa/. Then report to QE and Eric. Your task:
-
-${task}"
-
-echo "Delegating to a ${tier} dev, with PM (${pm}) + QE (${qe}) ..." >&2
-exec "$SELF_DIR/team-task" "$tier" "$handoff" "$ticket"
+# One developer worker, booted idle (no task). You prompt it to start work.
+echo "Booting a ${tier} dev worker (idle) ..." >&2
+exec "$SELF_DIR/team-worker" "$tier"

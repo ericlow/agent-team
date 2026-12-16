@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# team-dev-qe — boot a developer worker + an adversarial QE for a focused,
-# verified change. The day-to-day workhorse: a dev implements, a QE verifies it
-# from outside the code. No PM, no TL — dev and QE coordinate the demo/agreement
-# directly and report to Eric.
+# team-dev-qe — boot a roster of one developer worker + an adversarial QE for a
+# focused, verified change. Like team-up, but a different composition: no PM, no
+# TL. It only brings the agents up (idle) — you drive them. The dev implements
+# and the QE verifies from outside the code; they coordinate directly and report
+# to Eric. The QE Handoff Contract they follow lives in their role prompts.
 #
-#   team-dev-qe [opus|sonnet|haiku] "<task>" [TICKET-NNN]   # tier defaults to sonnet
+#   team-dev-qe [opus|sonnet|haiku]        # tier picks the dev's model; defaults to sonnet
 set -euo pipefail
 
 _src="${BASH_SOURCE[0]}"
@@ -17,29 +18,19 @@ SELF_DIR="$(cd -P "$(dirname "$_src")" && pwd)"
 
 REPO="$(hh_repo)"
 PREFIX="$(hh_prefix "$REPO")"
-prefix_lc="$(printf '%s' "$PREFIX" | tr '[:upper:]' '[:lower:]')"
 
-# Tier is optional and defaults to sonnet; opus/haiku must be named explicitly.
-if hh_tier "${1:-}" >/dev/null 2>&1; then
-  tier="$1"; task="${2:-}"; ticket="${3:-}"
-else
-  tier="sonnet"; task="${1:-}"; ticket="${2:-}"
+# Only a tier is accepted, and it is optional (defaults to sonnet).
+tier="${1:-sonnet}"
+if ! hh_tier "$tier" >/dev/null 2>&1; then
+  echo "usage: team-dev-qe [opus|sonnet|haiku]   (tier picks the dev's model; defaults to sonnet)" >&2; exit 1
 fi
-[ -n "$task" ] || { echo "usage: team-dev-qe [opus|sonnet|haiku] \"<task>\" [TICKET-NNN]  (tier defaults to sonnet)" >&2; exit 1; }
 
 hh_server_running || {
   echo "herdr server is not running — start herdr first." >&2; exit 1; }
 
-# QE first: this creates qa/ so the dev has somewhere to drop its black-box tool.
+# QE first — this also creates qa/, where the dev drops any black-box tool.
 hh_ensure_qe "$REPO" "$PREFIX" || echo "  ! QE did not start — see above." >&2
 
-# Spawn the dev via team-task (reuse-first), with the QE handoff prepended so the
-# task is self-contained: provide a runnable black-box tool + a live demo, never
-# expose source to QE.
-qe="${prefix_lc}-qe"
-handoff="You are paired with an adversarial QE agent (\`${qe}\`) that verifies your work from OUTSIDE your code — it never reads your source, it works from the issue as the contract. Before QE can begin, satisfy your side of the QE Handoff Contract: (1) code implemented + unit-tested, no known major defects; (2) system DEPLOYED and running at a known location (QE hard-gates if it isn't); (3) the issue states the expectations — how the feature is used, the golden path, what correct output looks like; (4) if bash/curl + DB access aren't enough to exercise the feature, drop a runnable black-box tool into ${REPO}/qa/. Then hand off to QE and report to Eric. Your task:
-
-${task}"
-
-echo "Delegating to a ${tier} dev, paired with QE (${qe}) ..." >&2
-exec "$SELF_DIR/team-task" "$tier" "$handoff" "$ticket"
+# One developer worker, booted idle (no task). You prompt it to start work.
+echo "Booting a ${tier} dev worker (idle) ..." >&2
+exec "$SELF_DIR/team-worker" "$tier"

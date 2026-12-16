@@ -10,8 +10,8 @@ workers on isolated worktrees.
 - `bin/team-up` — boot the standing roster for the current repo (idempotent).
 - `bin/team-task` — hand a task to a developer, **reusing an idle worker** when one is free (the command the TL reaches for).
 - `bin/team-worker` — spawn one developer on its own git worktree (the explicit always-new path).
-- `bin/team-dev-qe` — boot a developer worker + an adversarial QE (the day-to-day workhorse).
-- `bin/team-pm-dev-qe` — boot a PM + developer worker + QE (feature work needing product direction).
+- `bin/team-dev-qe` — boot (idle) one developer worker + an adversarial QE (the day-to-day workhorse).
+- `bin/team-pm-dev-qe` — boot (idle) a PM + one developer worker + QE (feature work needing product direction).
 - `bin/team-pool` — show free vs busy developer workers per model tier for the current repo.
 - `bin/team-watch` — backstop that wakes the Tech Lead when a worker goes quiet (started automatically by the two above).
 - `lib/common.sh` — shared helpers (repo + prefix + base-branch detection, role rendering, the worker pool).
@@ -88,9 +88,12 @@ verifiable expectations. QE boots rooted in `<project>/qa/` — an empty directo
 (no source) with a symlinked `.env`. QE rides along in three modes:
 
 ```sh
-team-up                      # full standing team, now incl. QE
-team-dev-qe "fix X"          # dev worker + QE — the day-to-day workhorse
-team-pm-dev-qe "build Y"     # PM + dev worker + QE
+team-up                # full standing team, now incl. QE
+team-dev-qe            # one dev worker + QE — the day-to-day workhorse
+team-pm-dev-qe         # PM + one dev worker + QE
 ```
+
+All three just boot the agents idle — you drive them; the tier (optional,
+default Sonnet) only picks the dev's model.
 
 Requires `herdr` (running), `git`, `jq`, and the `gh` CLI (for the reviewer).

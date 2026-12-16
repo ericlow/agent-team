@@ -76,8 +76,9 @@ fi
 if [ -n "$task" ]; then
   hh_deliver "$name" "$task"
   echo "Tasked $name." >&2
+  # Backstop only a tasked worker — an idle boot has nothing to report.
+  hh_backstop "$name" "$(hh_tl_name "$PREFIX")"
 fi
-hh_backstop "$name" "$(hh_tl_name "$PREFIX")"
 
 echo "$name"   # stdout: the agent name, so callers (the TL) can capture it
 echo "  label=$label  pane=$pane  branch=$branch  model=$model" >&2

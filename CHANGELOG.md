@@ -4,6 +4,9 @@ Newest first, grouped by date (`YYYY-MM-DD`). Each entry is a **what** line (≤
 
 ## 2026-12-15
 
+- team-dev-qe / team-pm-dev-qe are now task-less roster-boot commands (like team-up): agents come up idle, you drive
+  - why: they compose team members, not deliver tasks — a task arg conflated "who's on the team" with "what to do"
+- team-worker arms the backstop only when a task is given, so an idle boot doesn't start a watch with nothing to report
 - QE now runs under a two-sided Handoff Contract with the issue as the spec; dev/QE handoff texts carry the dev's side
   - why: adds hard gates — not-deployed or no verifiable expectations blocks QE, so it can't pass an unready feature
 
