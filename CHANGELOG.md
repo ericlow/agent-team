@@ -5,15 +5,12 @@ Newest first, grouped by date (`YYYY-MM-DD`). Each entry is a **what** line (≤
 ## 2026-12-15
 
 - QE now runs under a two-sided Handoff Contract with the issue as the spec; dev/QE handoff texts carry the dev's side
-  - why: standardises what must be true before QE starts — deployed system, issue states golden path + correct output
   - why: adds hard gates — not-deployed or no verifiable expectations blocks QE, so it can't pass an unready feature
-  - why: the issue as the single contract keeps dev and QE referring to the same source instead of a side `spec.md`
 
 ## 2026-12-14
 
 - Add adversarial QE role (`roles/qe.md`); `team-up` now also boots QE — it verifies behaviour from outside the code
   - why: downstream checks (row counts, logs) can pass even when the scraper silently returns 0 items from a source
-  - why: QE works from a demo + written agreement (`qa/spec.md`), never source — it checks what the code *should* do
   - why: its instructions prescribe no verification method on purpose, so it finds failures the dev didn't anticipate
 - Add `team-dev-qe` (dev worker + QE) and `team-pm-dev-qe` (PM + dev + QE) modes; tier defaults to Sonnet
   - why: most changes need verification but not the full standing team; `team-dev-qe` is the day-to-day workhorse

@@ -8,12 +8,16 @@ A small, project-agnostic layer on top of **herdr** (a terminal multiplexer for 
 
 ## Changelog
 
-Before changing anything here, understand **why** the change is wanted — not just the mechanical what. Then record it in `CHANGELOG.md` in the same change, newest first, grouped under a `## YYYY-MM-DD` heading. Each entry is:
+**Discuss before you record.** Before writing a changelog entry, have a discussion with the user about *why* the change is being made and agree on the reasoning. The changelog captures the conclusion of that discussion — not a guess made while editing.
+
+Record it in `CHANGELOG.md` in the same change, newest first, grouped under a `## YYYY-MM-DD` heading. Each entry is:
 
 - a **what** line — terse, user-facing, what changed (≤120 characters), then
-- **up to 3 indented `- why:` bullets** — the reason/problem/evidence, each ≤120 characters.
+- **up to 3 indented `- why:` bullets**, each ≤120 characters.
 
-Use one why bullet for routine fixes; use two or three when the change **shifts how we work in agent teams** (delegation, parallelism, reuse, cost/token lessons) — capture the evidence and the rule it establishes, not just the symptom. This is the running history of the system; keep it current with every change to the scripts, roles, or docs.
+**Only strong whys.** A why earns its place only if it is one of: hard evidence (measured numbers/results), a concrete failure it prevents, or a non-obvious design/causal rationale you couldn't reconstruct from the code. A line that merely restates the what, asserts a generic benefit ("clearer", "the common case"), or states a platitude is **weak — omit it.** One strong why beats three padded ones; zero is better than a weak one. Use the extra bullets only when a change **shifts how we work in agent teams** (delegation, parallelism, reuse, cost/token lessons) and each carries its own evidence or rule.
+
+This is the running history of the system; keep it current with every change to the scripts, roles, or docs.
 
 ## Commands
 
