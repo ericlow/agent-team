@@ -2,6 +2,13 @@
 
 Newest first, grouped by date (`YYYY-MM-DD`). Each entry is a **what** line (≤120 chars) plus an indented **why** line (≤120 chars).
 
+## 2026-12-15
+
+- QE now runs under a two-sided Handoff Contract with the issue as the spec; dev/QE handoff texts carry the dev's side
+  - why: standardises what must be true before QE starts — deployed system, issue states golden path + correct output
+  - why: adds hard gates — not-deployed or no verifiable expectations blocks QE, so it can't pass an unready feature
+  - why: the issue as the single contract keeps dev and QE referring to the same source instead of a side `spec.md`
+
 ## 2026-12-14
 
 - Add adversarial QE role (`roles/qe.md`); `team-up` now also boots QE — it verifies behaviour from outside the code

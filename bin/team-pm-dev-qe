@@ -37,7 +37,7 @@ hh_ensure_standing "${PREFIX}_PM" "claude-opus-4-8" "pm" "$REPO" "$PREFIX" \
 hh_ensure_qe "$REPO" "$PREFIX" || echo "  ! QE did not start — see above." >&2
 
 qe="${prefix_lc}-qe"; pm="${prefix_lc}-pm"
-handoff="You are paired with a Product Manager (\`${pm}\`, for scope/priorities) and an adversarial QE (\`${qe}\`) that verifies your work from OUTSIDE your code (it never reads source). Before QE can verify: (1) drop a runnable black-box tool into ${REPO}/qa/ so it can exercise this feature without seeing internals, and (2) run a live demo and negotiate a written agreement saved to ${REPO}/qa/spec.md. Clarify scope with the PM, then report DONE to QE and Eric. Your task:
+handoff="You are paired with a Product Manager (\`${pm}\`, for scope/priorities) and an adversarial QE (\`${qe}\`) that verifies your work from OUTSIDE your code — it never reads source, it works from the issue as the contract. Clarify scope with the PM, then satisfy your side of the QE Handoff Contract before handing to QE: (1) code implemented + unit-tested, no known major defects; (2) system DEPLOYED and running at a known location (QE hard-gates if it isn't); (3) the issue states the expectations — how the feature is used, the golden path, what correct output looks like; (4) if bash/curl + DB access aren't enough, drop a runnable black-box tool into ${REPO}/qa/. Then report to QE and Eric. Your task:
 
 ${task}"
 

@@ -37,7 +37,7 @@ hh_ensure_qe "$REPO" "$PREFIX" || echo "  ! QE did not start — see above." >&2
 # task is self-contained: provide a runnable black-box tool + a live demo, never
 # expose source to QE.
 qe="${prefix_lc}-qe"
-handoff="You are paired with an adversarial QE agent (\`${qe}\`) that verifies your work from OUTSIDE your code — it never reads your source. Before it can verify, you must: (1) drop a runnable black-box tool into ${REPO}/qa/ that lets QE exercise this feature without seeing internals (plus bash/curl + DB creds it already has), and (2) run a live demo for QE and negotiate a written agreement it will save to ${REPO}/qa/spec.md. Then report DONE to QE and Eric. Your task:
+handoff="You are paired with an adversarial QE agent (\`${qe}\`) that verifies your work from OUTSIDE your code — it never reads your source, it works from the issue as the contract. Before QE can begin, satisfy your side of the QE Handoff Contract: (1) code implemented + unit-tested, no known major defects; (2) system DEPLOYED and running at a known location (QE hard-gates if it isn't); (3) the issue states the expectations — how the feature is used, the golden path, what correct output looks like; (4) if bash/curl + DB access aren't enough to exercise the feature, drop a runnable black-box tool into ${REPO}/qa/. Then hand off to QE and report to Eric. Your task:
 
 ${task}"
 

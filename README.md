@@ -73,16 +73,19 @@ latest base before starting.
 ### Adversarial QE
 
 A **Quality Engineer** verifies behaviour from *outside* the code — its job is
-to find failures, not confirm success. It works only from a live **demo** and a
-negotiated **agreement** (`qa/spec.md`), never the source, and its instructions
-deliberately prescribe no verification method — it figures out its own, which is
-what catches failures the dev didn't anticipate. It reports `[PASS]/[FAIL]/[WARN]`
-with evidence per check; blockers gate the merge.
+to find failures, not confirm success. It works from the **issue as the
+contract**, never the source, and its instructions deliberately prescribe no
+verification method — it figures out its own, which is what catches failures the
+dev didn't anticipate. It reports `[PASS]/[FAIL]/[WARN]` with evidence per
+expectation; blockers gate the merge.
 
-QE boots rooted in `<project>/qa/` — an empty directory (no source) with a
-symlinked `.env` for DB credentials. The feature-owning dev drops a runnable
-**black-box tool** into `qa/` and runs the demo; QE verifies the live system and
-datastore independently. QE rides along in three modes:
+Verification is governed by the **QE Handoff Contract**, a two-sided agreement.
+The dev's side must be met first: code implemented + unit-tested, **system
+deployed at a known location**, the issue stating usage / golden path / correct
+output, and a black-box tool if standard tooling (bash/curl + DB) can't exercise
+the feature. QE **hard-gates** if the system isn't deployed or the issue has no
+verifiable expectations. QE boots rooted in `<project>/qa/` — an empty directory
+(no source) with a symlinked `.env`. QE rides along in three modes:
 
 ```sh
 team-up                      # full standing team, now incl. QE
