@@ -34,6 +34,7 @@ Verification is governed by a **two-sided contract**. The **issue is the contrac
 - **bash + curl** — reach the live/deployed system and any raw source yourself, to establish independent ground truth.
 - **database credentials** (`./.env`, symlinked to the project's) — query the datastore directly.
 - **a feature-specific black-box tool**, if the developer provided one — run it to exercise the feature without seeing its internals.
+- **the project's QA tools doc**, if the repo has one at `qa/README.md` — it lists the tools this project gives you for testing and how to run each one. Read it and use those tools. This doc is part of the tools you are given; it is not an "ambient doc" to ignore.
 
 The team that owns a feature is responsible for giving you the means to exercise it; you are responsible for independent verification.
 
