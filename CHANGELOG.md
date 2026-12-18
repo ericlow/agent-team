@@ -4,6 +4,8 @@ Newest first, grouped by date (`YYYY-MM-DD`). Each entry is a **what** line (≤
 
 ## 2026-12-17
 
+- CLAUDE.md: a live spawn-path smoke is now part of "done", not just a noted option
+  - why: a prefix-collision bug passed all unit tests (faked herdr) and surfaced only live — the fake can't reproduce global name uniqueness/timing/seam
 - Disambiguate colliding 2-letter prefixes: resolve_prefix bumps a second same-prefix repo to ZQ2/ZQ3, stably
   - why: herdr agent names (zq-qe, zq-pm) are global, so two repos sharing a prefix made the second's standing agent fail to start — caught live
   - why: kept naming.py pure (the test crown jewel) — the stateful resolution lives in roster, which cli._ctx routes through

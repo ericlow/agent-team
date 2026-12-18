@@ -33,7 +33,7 @@ team-watch <agent-name> [timeout-ms] [--notify <tl>]         # block until a wor
 
 - `team-up`, `team-task` and `team-worker` **operate on `$PWD`'s git repo**, not on this repo — they are meant to be run from inside a target project.
 - `team-task` is the default the TL uses; `team-worker` (or `team-task --new`) forces a fresh worker.
-- After editing, run the tests: `.venv/bin/pytest -q`. The pure logic and the herdr choke point are unit-tested; the spawn path is covered by a live E2E smoke.
+- After editing, run the tests: `.venv/bin/pytest -q`. The pure logic and the herdr choke point are unit-tested against a **faked** herdr — which **cannot** reproduce global agent-name/label uniqueness, startup timing, or the real herdr seam. So any change to the spawn path (`startup`/`roster`/`naming`/the spawn CLI entry points) is **not done until you have run a live smoke yourself**: a throwaway git repo + a real `team-dev-qe`/`team-worker`, inspected, then torn down. Run it as part of the task — don't defer it or ask whether to. Evidence for the rule: a prefix-collision bug (two repos sharing a 2-letter prefix → a duplicate `zq-qe` agent name → the second team silently fails to start) passed all unit tests and was caught *only* by a live smoke.
 - Requires `herdr` (server running), `git`, `python3`, and `gh` (for the reviewer). Commands abort if the herdr server isn't running. (No `jq` — the Python client parses JSON natively.)
 
 ## Install
