@@ -2,6 +2,12 @@
 
 Newest first, grouped by date (`YYYY-MM-DD`). Each entry is a **what** line (≤120 chars) plus an indented **why** line (≤120 chars).
 
+## 2026-12-17
+
+- next_worker_id counts on-disk worktree branches, not just live workspace labels, when picking a worker id
+  - why: an orphaned worktree (branch on disk, workspace closed) was invisible, so the next spawn reused its id
+  - why: that collided on `worktree create` ("already exists") and crashed the whole launch — a repo could never spawn that tier again
+
 ## 2026-12-16
 
 - Port the CLI from bash to a Python package (agentteam/); retire the bash scripts + lib/common.sh (keep bin/team-guard)

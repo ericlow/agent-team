@@ -63,6 +63,20 @@ def test_next_worker_id():
     assert naming.next_worker_id([], "HE", "Sonnet") == 1
 
 
+def test_next_worker_id_counts_orphan_worktrees():
+    # An orphaned worktree (branch on disk, workspace gone) must still bump the
+    # id, or the next spawn reuses it and `worktree create` collides.
+    branches = ["master", "ag/opus-1", "ag/sonnet-2", "he/opus-3"]
+    # No matching workspace label, but the branch exists -> skip past it.
+    assert naming.next_worker_id([], "AG", "Opus", branches) == 2
+    assert naming.next_worker_id([], "AG", "Sonnet", branches) == 3
+    assert naming.next_worker_id([], "HE", "Opus", branches) == 4
+    # Labels and branches combine; the higher source wins.
+    assert naming.next_worker_id(["AG_dev-Opus-5"], "AG", "Opus", branches) == 6
+    # A ticket branch (ENG-12) doesn't match the tier pattern -> ignored.
+    assert naming.next_worker_id([], "AG", "Opus", ["ENG-12"]) == 1
+
+
 def test_branch_name():
     assert naming.branch_name("he", "sonnet", 2) == "he/sonnet-2"
     assert naming.branch_name("he", "opus", 1, "HYP-204") == "HYP-204"

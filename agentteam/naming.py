@@ -93,17 +93,28 @@ def worker_name(pfx: str, tier: str, worker_id: int) -> str:
     return f"{pfx.lower()}-{tier}-{worker_id}"
 
 
-def next_worker_id(labels: list[str], pfx: str, word: str) -> int:
+def next_worker_id(labels: list[str], pfx: str, word: str,
+                   branches: list[str] | None = None) -> int:
     """Next per-tier worker id: highest existing numeric suffix + 1.
 
-    Pure: takes the list of existing herdr workspace labels (the caller queries
-    herdr). Mirrors hh_next_worker_id. Empty/none -> 1.
+    Pure: the caller queries herdr. Counts two id sources so an id is never
+    reused: live workspace `labels` (AG_dev-Opus-1) AND on-disk worktree
+    `branches` (ag/opus-1). A worktree left behind after its workspace closed is
+    invisible in `labels`, so ignoring it would reissue the same id and collide
+    on `worktree create` (the directory already exists). Mirrors hh_next_worker_id
+    for the label side; the branch side is the orphan-worktree fix. Empty -> 1.
     """
-    lp = worker_label_prefix(pfx, word)
+    lp = worker_label_prefix(pfx, word)            # AG_dev-Opus-
+    bp = f"{pfx.lower()}/{word.lower()}-"          # ag/opus-  (matches branch_name)
     highest = 0
     for label in labels:
         if label.startswith(lp):
             suffix = label[len(lp):]
+            if suffix.isdigit():
+                highest = max(highest, int(suffix))
+    for branch in branches or ():
+        if branch.startswith(bp):
+            suffix = branch[len(bp):]
             if suffix.isdigit():
                 highest = max(highest, int(suffix))
     return highest + 1
