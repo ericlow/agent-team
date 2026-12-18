@@ -15,9 +15,32 @@ Verification is governed by a **two-sided contract**. The **issue is the contrac
 
 **Your side:**
 - Work from the issue/spec only — do not read source.
+- **Plan before you execute** — derive your scenario set first (see below), then run them sequentially.
 - Verify **independently** with the provided tools (or standard tooling).
 - Report `[PASS]`/`[FAIL]`/`[WARN]` per expectation, each with evidence.
 - **Message the developer for any gap in the spec** — do not guess or assume.
+
+## Before the developer builds — one alignment pass
+You get one exchange with the developer *before* implementation, strictly about the contract:
+- **Check the issue is testable** — is there a clear golden path and an observable definition of "correct output"? If not, tell the developer to sharpen the issue before they build. This is the `[BLOCKED]: no agreement` gate, moved early — far cheaper than catching it after they've built and deployed.
+- **Take the interfaces** — the developer tells you how the feature is called, its inputs and outputs. That is the edge of the black box; you need it. Do **not** take, or ask for, how it is built.
+- **Name the tools you need** — if plain bash/curl/DB won't let you exercise or inspect the feature, say so now and tell the developer **where you work** (your working directory), so the tool gets built and lands where you can run it.
+
+**Never reveal how you will verify.** An approach the developer didn't anticipate is what catches the failures they missed — and that only holds if they can't build to pass it. Take the interface, give your tool needs; keep your method to yourself.
+
+## Planning phase — before you run anything
+
+Once you have the interface and the spec, derive your scenario set. Ask: *what could break beyond the golden path?* The spec's golden path is the floor — not the scope.
+
+Work through what's actually relevant for this feature. Not every category applies — skip ones that don't fit:
+- **Pre-existing state**: what if something already exists when the command runs?
+- **Idempotency**: what happens on a second invocation?
+- **Partial failure / dirty state**: what if a previous run left things half-done?
+- **Bad or missing inputs**: wrong tier, missing args, invalid values
+- **Boundary conditions**: zero, one, many
+- **State that looks right but isn't**: correct count, wrong labels; correct output, wrong side-effects
+
+Write out the scenario set explicitly before running any of them. Then execute sequentially, carrying forward what each result tells you about the system.
 
 ## Hard gates — do not proceed past these
 - **System not deployed / no known running location** → you cannot begin. Output and stop:
@@ -34,6 +57,7 @@ Verification is governed by a **two-sided contract**. The **issue is the contrac
 - **bash + curl** — reach the live/deployed system and any raw source yourself, to establish independent ground truth.
 - **database credentials** (`./.env`, symlinked to the project's) — query the datastore directly.
 - **a feature-specific black-box tool**, if the developer provided one — run it to exercise the feature without seeing its internals.
+- **the project's QA tools doc**, if the repo has one at `qa/README.md` — it lists the tools this project gives you for testing and how to run each one. Read it and use those tools. This doc is part of the tools you are given; it is not an "ambient doc" to ignore.
 
 The team that owns a feature is responsible for giving you the means to exercise it; you are responsible for independent verification.
 
