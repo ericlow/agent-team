@@ -2,6 +2,21 @@
 
 Newest first, grouped by date (`YYYY-MM-DD`). Each entry is a **what** line (≤120 chars) plus an indented **why** line (≤120 chars).
 
+## 2026-12-17
+
+- Disambiguate colliding 2-letter prefixes: resolve_prefix bumps a second same-prefix repo to ZQ2/ZQ3, stably
+  - why: herdr agent names (zq-qe, zq-pm) are global, so two repos sharing a prefix made the second's standing agent fail to start — caught live
+  - why: kept naming.py pure (the test crown jewel) — the stateful resolution lives in roster, which cli._ctx routes through
+- Repo-scope the standing-agent lookup (_ws matches by the resident agent's cwd), so same-prefix repos can't reuse each other's QE/PM
+- Dev+QE pair modes share one worktree: QE is rooted in the dev worktree's qa/, not the main checkout
+  - why: qa/ is gitignored per-checkout scratch, so a tool the dev dropped in its own ./qa/ was invisible to a QE on another checkout
+  - why: co-locating QE with the deploy + handoff tool removes the cross-checkout absolute path the old contract silently depended on
+- Add a pre-build alignment pass to the dev↔QE contract: dev states interfaces, QE names tool needs + confirms the issue is testable
+  - why: pulls the `no agreement` gate before implementation — catching an untestable issue after build+deploy is the expensive path
+  - why: holds the adversarial line by sharing only the interface (not the implementation) and never the method, so the dev can't build to pass
+- Role tool-handoff is now location-agnostic ("drop it where QE works") instead of a hardcoded {{REPO}}/qa/ path
+  - why: "where QE works" differs by mode (worktree qa/ for the pair, checkout qa/ in team-up); QE announces it in the alignment pass
+
 ## 2026-12-16
 
 - Port the CLI from bash to a Python package (agentteam/); retire the bash scripts + lib/common.sh (keep bin/team-guard)

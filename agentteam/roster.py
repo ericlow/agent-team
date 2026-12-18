@@ -36,22 +36,100 @@ def render_role(role: str, repo: str, pfx: str) -> str:
     return str(out)
 
 
-def qa_setup(repo: str, pfx: str) -> str:
-    """Render roles/qe.md into <repo>/qa/CLAUDE.md and symlink .env. Returns qa/."""
-    qa = Path(repo) / "qa"
-    qa.mkdir(exist_ok=True)
-    (qa / "CLAUDE.md").write_text(_fill((ROLES_DIR / "qe.md").read_text(), repo, pfx))
+def qa_setup(repo: str, pfx: str, qa_dir: str | None = None) -> str:
+    """Render roles/qe.md into <qa>/CLAUDE.md and symlink .env. Returns the qa dir.
+
+    `qa_dir` defaults to <repo>/qa (standing QE in team-up). In the dev+QE pair
+    modes it is the dev worktree's qa/, so QE shares the worker's worktree and
+    reads any black-box tool the dev drops in ./qa/ with no cross-checkout path.
+    """
+    qa = Path(qa_dir) if qa_dir else Path(repo) / "qa"
+    qa.mkdir(parents=True, exist_ok=True)
+    # {{REPO}} in qe.md is only the "you run in <REPO>/qa/" cwd line — fill it
+    # with qa's real parent so it's literally true in either mode.
+    (qa / "CLAUDE.md").write_text(_fill((ROLES_DIR / "qe.md").read_text(), str(qa.parent), pfx))
     env = qa / ".env"
-    if not env.exists() and (Path(repo) / ".env").exists():
+    src = Path(repo) / ".env"
+    if not env.exists() and src.exists():
         try:
-            env.symlink_to("../.env")
+            # absolute: a fresh worktree's qa/ has no ../.env of its own, so
+            # point back at the main checkout's .env for DB creds.
+            env.symlink_to(src.resolve())
         except OSError:
             pass
     return str(qa)
 
 
-def _ws(label: str) -> dict | None:
-    return next((w for w in herdr.workspaces() if w.get("label") == label), None)
+def _repo_paths(repo: str) -> list[str]:
+    """Every on-disk dir that belongs to `repo`: its root + all its worktrees.
+    Longest-first so prefix checks match the most specific path."""
+    paths = {str(Path(repo).resolve())}
+    for w in herdr.worktrees(repo):
+        if w.get("path"):
+            paths.add(str(Path(w["path"]).resolve()))
+    return sorted(paths, key=len, reverse=True)
+
+
+def _in_repo(cwd: str | None, repo_paths: list[str]) -> bool:
+    if not cwd:
+        return False
+    c = str(Path(cwd).resolve())
+    return any(c == p or c.startswith(p + "/") for p in repo_paths)
+
+
+def _ws(label: str, repo: str | None = None) -> dict | None:
+    """Find the workspace with `label`. When `repo` is given, only match one that
+    belongs to THIS repo — so two repos sharing a 2-letter prefix (hence the same
+    `<PFX>_QE`/`<PFX>_PM` label) never match each other's standing agents. Repo
+    membership is keyed off the resident agent's cwd (or the workspace's worktree
+    root when no agent has started yet)."""
+    cands = [w for w in herdr.workspaces() if w.get("label") == label]
+    if repo is None:
+        return cands[0] if cands else None
+    rp = _repo_paths(repo)
+    agents = {a.get("workspace_id"): a for a in herdr.agents()}
+    for w in cands:
+        a = agents.get(w.get("workspace_id"))
+        if a:
+            if _in_repo(a.get("cwd"), rp):
+                return w
+        else:  # no agent yet — fall back to the enclosing worktree's root
+            if _in_repo((w.get("worktree") or {}).get("repo_root"), rp):
+                return w
+    return None
+
+
+def resolve_prefix(repo: str) -> str:
+    """The effective label/name prefix for `repo`. Normally `naming.prefix(repo)`
+    (2 letters from the folder), but herdr agent NAMES must be globally unique, so
+    two repos sharing a 2-letter prefix (e.g. 'zebra' and 'zoo' → 'ZQ') would both
+    want agent `zq-qe` and the second would fail to start. When the base prefix is
+    already held by a DIFFERENT repo, bump it (ZQ → ZQ2 → ZQ3). Stable: a repo that
+    already owns agents under a variant keeps resolving to that same variant."""
+    base = naming.prefix(repo)
+    rp = _repo_paths(repo)
+    agents = herdr.agents()
+
+    def claim(cand: str) -> str:
+        pl = cand.lower() + "-"               # every agent name starts <pfx>- (zq-qe, zq-sonnet-1)
+        mine = other = False
+        for a in agents:
+            if a.get("name", "").startswith(pl):
+                if _in_repo(a.get("cwd"), rp):
+                    mine = True
+                else:
+                    other = True
+        return "ours" if mine else ("other" if other else "free")
+
+    cands = [base] + [f"{base}{i}" for i in range(2, 10)]
+    claims = {c: claim(c) for c in cands}
+    for c in cands:                           # keep what's already ours, wherever it sits (stability)
+        if claims[c] == "ours":
+            return c
+    for c in cands:                           # else the lowest slot free of another repo
+        if claims[c] == "free":
+            return c
+    return base                               # all taken (pathological) — let the start fail loudly
 
 
 def _pane_of(ws_id: str) -> str:
@@ -74,7 +152,7 @@ def backstop(name: str, tl: str, timeout_ms: int = 1800000) -> None:
 def ensure_standing(label: str, model: str, role: str, repo: str, pfx: str) -> bool:
     """Ensure a standing agent (PM/TL/REVIEW) exists in the repo checkout. Idempotent."""
     name = naming.standing_name(label)
-    w = _ws(label)
+    w = _ws(label, repo)
     if w:
         status = w.get("agent_status")
         if status in _STANDING_STATES:
@@ -96,12 +174,16 @@ def ensure_standing(label: str, model: str, role: str, repo: str, pfx: str) -> b
     return False
 
 
-def ensure_qe(repo: str, pfx: str) -> bool:
-    """Ensure the adversarial QE is up, rooted in <repo>/qa/. Idempotent."""
+def ensure_qe(repo: str, pfx: str, qa_dir: str | None = None) -> bool:
+    """Ensure the adversarial QE is up, rooted in its qa/. Idempotent.
+
+    `qa_dir` lets the dev+QE pair modes root QE in the dev worktree's qa/ so the
+    two share one worktree; omitted, QE sits in the main checkout's qa/.
+    """
     label = f"{pfx}_QE"
     name = naming.qe_name(pfx)
-    qa = qa_setup(repo, pfx)
-    w = _ws(label)
+    qa = qa_setup(repo, pfx, qa_dir)
+    w = _ws(label, repo)
     if w and w.get("agent_status") in _STANDING_STATES:
         print(f"• {label} already up ({w.get('agent_status')}) in {w['workspace_id']}")
         return True
@@ -146,7 +228,8 @@ def spawn_worker(repo: str, pfx: str, tier: str, task: str | None = None,
     if task:
         herdr.agent_prompt(name, task)
         backstop(name, naming.tl_name(pfx))
-    return {"name": name, "label": label, "branch": branch, "model": model, "ready": ready}
+    return {"name": name, "label": label, "branch": branch, "model": model,
+            "ready": ready, "path": path}
 
 
 _REUSE_PREAMBLE = (

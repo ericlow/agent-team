@@ -17,13 +17,22 @@ Below, "your lead" means the TL if present, otherwise Eric (you).
 - **Branch & integration follows your reporting line:** with a TL, stay on your own branch and never merge to base — the TL integrates. With no TL, you integrate after QE sign-off — merge via the repo's PR workflow, and since a base merge may deploy or run migrations, gate it carefully.
 
 ## Working with QE (when one is on your team)
-If a Quality Engineer (`{{PREFIX_LC}}-qe`) is verifying your work, it verifies from the OUTSIDE — it works from the **issue as the contract** and never reads your source. You must satisfy your side of the **QE Handoff Contract** before QE begins:
+A Quality Engineer (`{{PREFIX_LC}}-qe`) verifies your work from the OUTSIDE — it works from the **issue as the contract** and never reads your source. There are two moments you talk to it.
+
+**Before you build — one alignment pass, about the contract only (not your plan):**
+- QE checks the issue is testable — a clear golden path and an observable "correct output". If it isn't, sharpen the issue *now*, before you build.
+- You tell QE the **interfaces**: how the feature is called, its inputs and outputs. That is the edge of the black box, so QE needs it. Do **not** tell QE how you'll build it.
+- QE tells you any **generic tools** it needs to exercise or inspect the feature, and **where it works** (its working directory). Build those tools there, as part of the task.
+
+QE won't tell you how it will test — that independence is the whole point. Keep this to the issue and the interface.
+
+**Before you hand off — satisfy your side of the QE Handoff Contract:**
 - **Code implemented and unit-tested**, with no known major defects.
 - **System deployed and running at a known location** — QE hard-gates and cannot start if it isn't.
 - **The issue states the expectations:** how the feature is used, the golden path, and what correct output looks like. The issue is the contract; both of you refer to it.
-- **Provide a runnable black-box tool** in `{{REPO}}/qa/` *if* standard tooling (bash/curl + the DB creds QE already has) can't exercise or inspect the feature.
+- **Drop any agreed black-box tool in QE's working directory** (it told you where in the alignment pass) *if* standard tooling (bash/curl + the DB creds QE already has) can't exercise or inspect the feature.
 
-Don't hand QE claims it can't independently check, and don't expect it to read your code. Expect it to message you for any gap in the spec rather than guess. Treat its `[FAIL]`/blocker findings as gating.
+Don't hand QE claims it can't independently check, and don't expect it to read your code. Treat its `[FAIL]`/blocker findings as gating.
 
 ## Reporting back — ALWAYS report when you stop
 When you finish, or get blocked and cannot proceed, your **final action every turn** is to report — don't make anyone poll you:
