@@ -192,7 +192,7 @@ def ensure_qe(repo: str, pfx: str, qa_dir: str | None = None) -> bool:
         print(f"  ! could not resolve a pane for {label}")
         return False
     startup.claude_trust(qa)
-    if startup.start_worker(name, pane, naming.tier_model("sonnet"), skip_permissions=True):
+    if startup.start_worker(name, pane, naming.tier_model("opus"), skip_permissions=True):
         print(f"  started {name} (adversarial QE, Sonnet, rooted in qa/)")
         return True
     print(f"  ! {name} failed to start — inspect: herdr pane read {pane}")
