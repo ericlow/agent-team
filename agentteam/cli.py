@@ -8,6 +8,7 @@ and turned into a clean message + exit code.
 from __future__ import annotations
 
 import sys
+from pathlib import Path
 
 from . import gitutil, herdr, naming, pool, roster
 
@@ -24,7 +25,7 @@ def _require_server():
 
 def _ctx():
     repo = gitutil.repo_root()
-    return repo, naming.prefix(repo)
+    return repo, roster.resolve_prefix(repo)   # bumps on cross-repo prefix collision
 
 
 def _split_tier(args: list[str], default: str):
@@ -129,9 +130,12 @@ def team_dev_qe(argv=None):
     _opus_note(tier)
     _require_server()
     repo, pfx = _ctx()
-    roster.ensure_qe(repo, pfx)
     print(f"Booting a {tier} dev worker (idle) ...", file=sys.stderr)
     res = roster.spawn_worker(repo, pfx, tier)
+    # QE shares the dev's worktree: root it in that worktree's qa/ so the
+    # handoff tool + deployed system are co-located, no cross-checkout path.
+    qa_dir = str(Path(res["path"]) / "qa") if res.get("path") else None
+    roster.ensure_qe(repo, pfx, qa_dir)
     print(res["name"])
 
 
@@ -144,9 +148,11 @@ def team_pm_dev_qe(argv=None):
     _require_server()
     repo, pfx = _ctx()
     roster.ensure_standing(f"{pfx}_PM", "claude-opus-4-8", "pm", repo, pfx)
-    roster.ensure_qe(repo, pfx)
     print(f"Booting a {tier} dev worker (idle) ...", file=sys.stderr)
     res = roster.spawn_worker(repo, pfx, tier)
+    # QE shares the dev's worktree (see team_dev_qe); PM stays in the checkout.
+    qa_dir = str(Path(res["path"]) / "qa") if res.get("path") else None
+    roster.ensure_qe(repo, pfx, qa_dir)
     print(res["name"])
 
 
