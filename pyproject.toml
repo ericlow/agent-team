@@ -23,6 +23,8 @@ team-pool      = "agentteam.cli:team_pool"
 team-watch     = "agentteam.cli:team_watch"
 team-dev-qe    = "agentteam.cli:team_dev_qe"
 team-pm-dev-qe = "agentteam.cli:team_pm_dev_qe"
+team-ls        = "agentteam.cli:team_ls"
+team-rm        = "agentteam.cli:team_rm"
 
 [tool.setuptools]
 packages = ["agentteam"]

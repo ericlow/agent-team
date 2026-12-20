@@ -121,39 +121,62 @@ def team_pool(argv=None):
             print(f"  {word:<8} {str(status):<9} {str(ready):<7} {name}")
 
 
-# --- team-dev-qe / team-pm-dev-qe (task-less roster boots) -------------------
-def team_dev_qe(argv=None):
-    args = list(sys.argv[1:] if argv is None else argv)
-    tier = args[0] if args else "opus"            # dev is the lead here → Opus default
-    if not naming.is_tier(tier):
-        _die("usage: team-dev-qe [opus|sonnet|haiku]   (tier picks the dev's model; defaults to opus)")
+# --- teams (mode = role composition; one in-tree worktree, members as tabs) --
+def _split_name(args: list[str]) -> tuple[str | None, list[str]]:
+    """Consume `--name <id>` if present → (name, rest)."""
+    if "--name" in args:
+        i = args.index("--name")
+        name = args[i + 1] if i + 1 < len(args) else None
+        return name, args[:i] + args[i + 2:]
+    return None, args
+
+
+def _team(mode: str, default_tier: str, usage: str, argv):
+    name, args = _split_name(list(sys.argv[1:] if argv is None else argv))
+    tier = args[0] if args and naming.is_tier(args[0]) else default_tier
+    if args and not naming.is_tier(args[0]):
+        _die(usage)
     _opus_note(tier)
     _require_server()
     repo, pfx = _ctx()
-    print(f"Booting a {tier} dev worker (idle) ...", file=sys.stderr)
-    res = roster.spawn_worker(repo, pfx, tier)
-    # QE shares the dev's worktree: root it in that worktree's qa/ so the
-    # handoff tool + deployed system are co-located, no cross-checkout path.
-    qa_dir = str(Path(res["path"]) / "qa") if res.get("path") else None
-    roster.ensure_qe(repo, pfx, qa_dir)
-    print(res["name"])
+    res = roster.ensure_team(repo, pfx, mode, tier, name)
+    print(res["teamkey"])
+
+
+def team_dev_qe(argv=None):           # dev is the lead here → Opus default
+    _team("dev+qe", "opus",
+          'usage: team-dev-qe [opus|sonnet|haiku] [--name <id>]', argv)
 
 
 def team_pm_dev_qe(argv=None):
-    args = list(sys.argv[1:] if argv is None else argv)
-    tier = args[0] if args else "sonnet"
-    if not naming.is_tier(tier):
-        _die("usage: team-pm-dev-qe [opus|sonnet|haiku]   (tier picks the dev's model; defaults to sonnet)")
-    _opus_note(tier)
+    _team("dev+qe+pm", "sonnet",
+          'usage: team-pm-dev-qe [opus|sonnet|haiku] [--name <id>]', argv)
+
+
+def team_ls(argv=None):
     _require_server()
     repo, pfx = _ctx()
-    roster.ensure_standing(f"{pfx}_PM", "claude-opus-4-8", "pm", repo, pfx)
-    print(f"Booting a {tier} dev worker (idle) ...", file=sys.stderr)
-    res = roster.spawn_worker(repo, pfx, tier)
-    # QE shares the dev's worktree (see team_dev_qe); PM stays in the checkout.
-    qa_dir = str(Path(res["path"]) / "qa") if res.get("path") else None
-    roster.ensure_qe(repo, pfx, qa_dir)
-    print(res["name"])
+    ts = roster.teams(repo, pfx)
+    if not ts:
+        print(f"No teams for {pfx} in {repo}.")
+        return
+    print(f"Teams for {pfx} ({repo}):")
+    for t in ts:
+        print(f"  {t['teamkey']:<10} branch={t['branch']:<14} {', '.join(t['members']) or '(no members)'}")
+
+
+def team_rm(argv=None):
+    args = list(sys.argv[1:] if argv is None else argv)
+    if not args:
+        _die("usage: team-rm <teamkey>   (see team-ls)")
+    tk = args[0]
+    _require_server()
+    repo, pfx = _ctx()
+    w = roster._ws(naming.team_label(pfx, tk), repo)
+    if not w:
+        _die(f"no team '{tk}' for {pfx} in {repo} (see team-ls)")
+    herdr.worktree_remove(w["workspace_id"])
+    print(f"removed team {tk}")
 
 
 # --- team-watch --------------------------------------------------------------

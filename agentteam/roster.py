@@ -167,6 +167,9 @@ def ensure_standing(label: str, model: str, role: str, repo: str, pfx: str) -> b
         print(f"  ! could not resolve a pane for {label}")
         return False
     rolefile = render_role(role, repo, pfx)
+    startup.claude_trust(repo)   # pre-accept the trust dialog; a standing agent runs
+                                 # WITHOUT skip-permissions, so it would otherwise block
+                                 # on the prompt in a not-yet-trusted checkout.
     if startup.start_worker(name, pane, model, role_file=rolefile, skip_permissions=False):
         print(f"  started {name}")
         return True
@@ -193,17 +196,124 @@ def ensure_qe(repo: str, pfx: str, qa_dir: str | None = None) -> bool:
         return False
     startup.claude_trust(qa)
     if startup.start_worker(name, pane, naming.tier_model("opus"), skip_permissions=True):
-        print(f"  started {name} (adversarial QE, Sonnet, rooted in qa/)")
+        print(f"  started {name} (adversarial QE, Opus, rooted in qa/)")
         return True
     print(f"  ! {name} failed to start — inspect: herdr pane read {pane}")
     return False
+
+
+# --- teams -------------------------------------------------------------------
+_ROLE_TEMPLATE = {"dev": "developer", "review": "reviewer", "pm": "pm"}
+
+
+def _team_context(repo: str, pfx: str, mode: str, tk: str, branch: str,
+                  wt_path: str, roles: list[str]) -> str:
+    """A short orientation block appended to every member's prompt: who the
+    teammates are (herdr agent names), the branch/worktree they share, and the
+    topology. This is how the role templates (written for the standing model)
+    learn they are in a self-contained team with no TL."""
+    lc = pfx.lower()
+    roster = ", ".join(f"{r}=`{naming.member_name(lc, tk, r)}`" for r in roles)
+    topo = "Dev↔QE, Dev↔Reviewer" + (", PM↔all" if "pm" in roles else "")
+    return (
+        f"\n\n## Your team (`{tk}`)\n"
+        f"You are the **{{ROLE}}** on team `{tk}` (mode {mode}) in {repo}. The team "
+        f"shares one worktree `{wt_path}` on branch `{branch}`.\n"
+        f"Teammates (herdr agent names): {roster}.\n"
+        f"Topology: {topo}. There is **no TL** — report to Eric. "
+        f"Message a teammate with `herdr agent prompt <name> \"...\"`.\n"
+    )
+
+
+def render_member(role: str, repo: str, pfx: str, tk: str, ctx: str) -> str:
+    """Render a member's role template + the team-context block to a per-team
+    rendered file, returned for --append-system-prompt-file."""
+    src = _fill((ROLES_DIR / f"{_ROLE_TEMPLATE[role]}.md").read_text(), repo, pfx)
+    RENDERED_DIR.mkdir(parents=True, exist_ok=True)
+    out = RENDERED_DIR / f"{pfx}-{tk}-{role}.md"
+    out.write_text(src + ctx.replace("{ROLE}", role))
+    return str(out)
+
+
+def ensure_team(repo: str, pfx: str, mode: str, dev_tier: str,
+                name: str | None = None) -> dict:
+    """Create a team: one in-tree herdr worktree (nested under the repo anchor),
+    with each member seated in its own tab (Dev on the root pane). Idempotent on
+    (mode, name): if the team's workspace already exists for this repo, no-op.
+
+    Members share the worktree so QE/Reviewer see the Dev's uncommitted work.
+    Returns {teamkey, created, [branch, path, members]}.
+    """
+    tk = naming.teamkey(mode, name)
+    label = naming.team_label(pfx, tk)
+    existing = _ws(label, repo)
+    if existing:
+        print(f"• team {tk} already up in {existing['workspace_id']} — no-op")
+        return {"teamkey": tk, "created": False}
+
+    roles = naming.mode_roles(mode)
+    branch = naming.team_branch(pfx.lower(), tk)
+    base = gitutil.base_branch(repo)
+    wt_path = str(Path(repo) / "worktrees" / tk)
+
+    gitutil.git_exclude(repo, "worktrees/")   # hide the in-tree worktree (local, uncommitted)
+    pane = herdr.worktree_create(repo, base, branch, label, path=wt_path)
+    if not pane:
+        raise RuntimeError("could not create team worktree")
+    ws = pane.split(":")[0]
+    ctx = _team_context(repo, pfx, mode, tk, branch, wt_path, roles)
+    lc = pfx.lower()
+    members = []
+    for role in roles:
+        aname = naming.member_name(lc, tk, role)
+        model = naming.role_model(role, dev_tier)
+        cwd = str(Path(wt_path) / "qa") if role == "qe" else wt_path
+        # QE's role is its cwd's CLAUDE.md — build qa/ BEFORE the tab, or herdr
+        # opens the tab in $HOME (dir not yet there) and the agent blocks.
+        rolefile = None
+        if role == "qe":
+            qa = qa_setup(repo, pfx, qa_dir=cwd)
+            cm = Path(qa) / "CLAUDE.md"
+            cm.write_text(cm.read_text() + ctx.replace("{ROLE}", "qe"))
+        else:
+            rolefile = render_member(role, repo, pfx, tk, ctx)
+        mpane = pane if role == "dev" else herdr.tab_create(ws, label=role, cwd=cwd)
+        startup.claude_trust(cwd)
+        ok = startup.start_worker(aname, mpane, model, role_file=rolefile, skip_permissions=True)
+        if role == "dev" and ok:
+            startup.await_ready(aname, 120)
+        members.append({"role": role, "name": aname, "ready": ok})
+        print(f"  {'started' if ok else 'FAILED '} {aname}  ({role}, {model})")
+    return {"teamkey": tk, "created": True, "branch": branch, "path": wt_path, "members": members}
+
+
+def teams(repo: str, pfx: str) -> list[dict]:
+    """Every team on `repo`: its herdr worktree whose label is `<PFX>_<teamkey>`.
+    Returns {teamkey, label, branch, ws, members}."""
+    want = f"{pfx}_"
+    by_ws = {w.get("workspace_id"): w for w in herdr.workspaces()}
+    agents = herdr.agents()
+    out = []
+    for wt in herdr.worktrees(repo):
+        wsid = wt.get("open_workspace_id")
+        w = by_ws.get(wsid) if wsid else None
+        label = (w or {}).get("label", "")
+        if not label.startswith(want) or wt.get("is_linked_worktree") is not True:
+            continue
+        tk = label[len(want):]
+        mem = sorted(a.get("name") for a in agents
+                     if a.get("name", "").startswith(f"{pfx.lower()}-{tk}-"))
+        out.append({"teamkey": tk, "label": label, "branch": wt.get("branch"),
+                    "ws": wsid, "members": mem})
+    return out
 
 
 def spawn_worker(repo: str, pfx: str, tier: str, task: str | None = None,
                  ticket: str | None = None) -> dict:
     """Create a fresh worktree + start a developer worker on it. Delivers a task
     and arms a backstop only if a task is given (an idle boot has nothing to
-    watch). Returns {name, label, branch, model, ready}."""
+    watch). Returns {name, label, branch, model, ready, path}. (Pool path — the
+    deferred shared-layer model; teams use ensure_team.)"""
     word = naming.tier_word(tier)
     model = naming.tier_model(tier)
     labels = [w.get("label", "") for w in herdr.workspaces()]

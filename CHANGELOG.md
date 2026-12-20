@@ -2,6 +2,16 @@
 
 Newest first, grouped by date (`YYYY-MM-DD`). Each entry is a **what** line (≤120 chars) plus an indented **why** line (≤120 chars).
 
+## 2026-12-19
+
+- Teams model: `team-dev-qe`/`team-pm-dev-qe` build a self-contained team (Dev+QE+Reviewer[+PM]) as ONE in-tree worktree, members as tabs under the repo-root anchor
+  - why: a team must be independently inspectable — `herdr worktree create --path <repo>/worktrees/<team>` puts files in the project tree (IDE-visible) while herdr still nests them under the anchor shell; ~/.herdr burial was the only real objection to herdr worktrees
+  - why: members share one worktree/branch so QE/Reviewer see the Dev's uncommitted work; the nested worktree is hidden via `.git/info/exclude` (local, never committed) so the project's committed git is untouched
+- Reviewer is now in every team (Dev↔Reviewer); teams are keyed (mode, name) and idempotent — re-running a mode is a no-op, `--name` makes a new team
+- Add `team-ls` + `team-rm <teamkey>` (clean teardown via `herdr worktree remove` — closes the teardown gap QE flagged)
+- Add an acceptance-test layer (real herdr, no agents) for team create/idempotency/teardown — a regression guard that a faked herdr can't give
+- Standing agents now pre-accept the trust dialog (`claude_trust`), so PM/TL/Reviewer boot clean in a fresh checkout instead of blocking on the prompt
+
 ## 2026-12-17
 
 - QE upgraded to Opus with mandatory planning phase before execution

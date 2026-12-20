@@ -95,15 +95,34 @@ def workspace_close(workspace_id: str) -> None:
     run("workspace", "close", workspace_id, check=False)  # positional arg
 
 
-def worktree_create(cwd: str, base: str, branch: str, label: str) -> str:
-    return extract_pane(run(
-        "worktree", "create", "--cwd", cwd, "--base", base, "--branch", branch,
-        "--label", label, "--no-focus", "--trust-repository",
-    ))
+def worktree_create(cwd: str, base: str, branch: str, label: str,
+                    path: str | None = None) -> str:
+    """Create a herdr-managed git worktree. `path` (optional) places it where we
+    say — we pass an in-tree path (<repo>/worktrees/<team>) so the files are
+    IDE-inspectable instead of buried in ~/.herdr. herdr still nests it under the
+    repo's source-checkout anchor node and can tear it down with worktree_remove."""
+    args = ["worktree", "create", "--cwd", cwd, "--base", base, "--branch", branch,
+            "--label", label, "--no-focus", "--trust-repository"]
+    if path:
+        args += ["--path", path]
+    return extract_pane(run(*args))
 
 
 def worktree_remove(workspace_id: str) -> None:
+    """Remove a herdr-managed worktree: closes its workspace (and tabs) and deletes
+    the worktree. Works because the worktree is herdr-managed (team teardown)."""
     run("worktree", "remove", "--workspace", workspace_id, "--force", check=False)
+
+
+def tab_create(workspace: str, label: str | None = None, cwd: str | None = None) -> str:
+    """Add a tab to `workspace` and return its root pane id. Used to seat extra
+    team members (QE/Reviewer/PM) alongside the Dev in one team workspace."""
+    args = ["tab", "create", "--workspace", workspace, "--no-focus"]
+    if cwd:
+        args += ["--cwd", cwd]
+    if label:
+        args += ["--label", label]
+    return extract_pane(run(*args))
 
 
 def agent_start(name: str, pane: str, model: str, *, role_file: str | None = None,

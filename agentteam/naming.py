@@ -128,3 +128,52 @@ def branch_name(pfx_lc: str, tier: str, worker_id: int, ticket: str | None = Non
     if ticket and _TICKET_RE.match(ticket):
         return ticket
     return f"{pfx_lc}/{tier}-{worker_id}"
+
+
+# --- teams -------------------------------------------------------------------
+# A team mode -> (teamkey abbreviation, ordered member roles). The Reviewer is in
+# every team; the Dev is always first (it owns the worktree's root pane).
+_MODES: dict[str, tuple[str, list[str]]] = {
+    "dev+qe":    ("dq",  ["dev", "qe", "review"]),
+    "dev+qe+pm": ("dqp", ["dev", "qe", "review", "pm"]),
+}
+
+# Non-dev roles run on Opus (QE upgraded 2026-12-17; Reviewer/PM match the old
+# standing roster). The Dev's model is the chosen tier.
+_ROLE_OPUS = {"qe", "review", "pm"}
+
+
+def is_mode(mode: str) -> bool:
+    return mode in _MODES
+
+
+def mode_roles(mode: str) -> list[str]:
+    """Ordered member roles for a mode, e.g. 'dev+qe' -> ['dev','qe','review']."""
+    return list(_MODES[mode][1])
+
+
+def role_model(role: str, dev_tier: str) -> str:
+    """Model id for a team member: the chosen tier for the Dev, Opus for the rest."""
+    return tier_model("opus") if role in _ROLE_OPUS else tier_model(dev_tier)
+
+
+def teamkey(mode: str, name: str | None = None) -> str:
+    """Stable per-team key: the mode abbreviation for a default team, '<abbr>-<name>'
+    for a named one. ('dev+qe', None) -> 'dq'; ('dev+qe', 'foo') -> 'dq-foo'."""
+    abbr = _MODES[mode][0]
+    return abbr if not name or name == "default" else f"{abbr}-{name}"
+
+
+def team_label(pfx: str, tk: str) -> str:
+    """herdr workspace label for a team node: ('AG','dq') -> 'AG_dq'."""
+    return f"{pfx}_{tk}"
+
+
+def team_branch(pfx_lc: str, tk: str) -> str:
+    """The team's single branch: ('ag','dq') -> 'ag/dq'."""
+    return f"{pfx_lc}/{tk}"
+
+
+def member_name(pfx_lc: str, tk: str, role: str) -> str:
+    """herdr agent name for a team member: ('ag','dq','dev') -> 'ag-dq-dev'."""
+    return f"{pfx_lc}-{tk}-{role}"

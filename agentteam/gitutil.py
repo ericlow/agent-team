@@ -1,14 +1,14 @@
-"""Git operations — repo discovery, base-branch detection, worktree reset.
-
-Ports hh_repo, hh_base_branch, and hh_clean_worktree. (Worktree *creation* goes
-through herdr, not here; and the ~/.claude.json trust-seed lives in startup.py,
-since it's a worker-startup concern, not a git op.)
+"""Git operations — repo discovery, base-branch detection, worktree reset, local
+ignore. Ports hh_repo, hh_base_branch, hh_clean_worktree. Worktree *creation* goes
+through herdr (`herdr worktree create --path`), not here — herdr nests it under the
+repo anchor and owns teardown. The ~/.claude.json trust-seed lives in startup.py.
 """
 
 from __future__ import annotations
 
 import os
 import subprocess
+from pathlib import Path
 
 
 def _git(cwd: str, *args: str, check: bool = False) -> subprocess.CompletedProcess:
@@ -34,6 +34,28 @@ def base_branch(repo: str) -> str:
             return candidate
     p = _git(repo, "rev-parse", "--abbrev-ref", "HEAD")
     return p.stdout.strip() or "main"
+
+
+def git_exclude(repo: str, pattern: str) -> None:
+    """Add `pattern` to .git/info/exclude — git's LOCAL, uncommitted ignore. Used
+    for the in-tree `worktrees/` dir: a worktree nested inside the project shows as
+    untracked, and this hides it without touching the repo's committed .gitignore.
+    Idempotent; best-effort."""
+    try:
+        p = _git(repo, "rev-parse", "--git-common-dir")
+        gitdir = p.stdout.strip() or ".git"
+        if not os.path.isabs(gitdir):
+            gitdir = os.path.join(repo, gitdir)
+        excl = Path(gitdir) / "info" / "exclude"
+        excl.parent.mkdir(parents=True, exist_ok=True)
+        lines = excl.read_text().splitlines() if excl.exists() else []
+        if pattern in lines:
+            return
+        sep = "" if (not lines or lines[-1] == "") else "\n"
+        with excl.open("a") as f:
+            f.write(f"{sep}{pattern}\n")
+    except Exception:
+        pass
 
 
 def clean_worktree(path: str, base: str, branch: str) -> None:
