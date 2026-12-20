@@ -55,12 +55,13 @@ cases, no diff. QE's finding: the handoff is the bigger lever. Both ship togethe
   source. Not an option.
 - **`SCENARIOS.md`:** the fixed categories are **non-exhaustive prompts** (N/A-with-reason
   allowed) **plus one mandatory, non-N/A box: "feature-specific failure modes."** Each row:
-  `Sn | action | expected observable | oracle | severity | result`.
+  `Sn | action | expected observable | oracle | severity`. **Results are NOT on the Sn
+  line** (the plan is frozen) — they go in a separate **RESULTS block** (below).
 
 ### `qa/SCENARIOS.md` format
 ```
 ## handed              (dev/PM situations+results, carried in — the floor; ALL of them)
-S1 | action | expected observable | oracle | sev | <result>
+S1 | action | expected observable | oracle | sev
 ## added: positive     (valid paths the dev didn't enumerate)   — prompt
 ## added: negative     (bad inputs)                             — prompt
 ## added: corner       (boundaries)                             — prompt
@@ -68,10 +69,15 @@ S1 | action | expected observable | oracle | sev | <result>
 ## concurrency                                                  — prompt
 ## residue / teardown                                           — prompt
 ## feature-specific failure modes   — MANDATORY, must be non-N/A (>=1 real Sn)
+
+## RESULTS             (the ONLY mutable part — filled at run)
+S1: PASS/FAIL/WARN/SKIP | evidence
 ```
+- Plan rows (`Sn | …`) are the **frozen definitions**: id, action, observable, oracle, severity.
 - Prompts may be `N/A — reason`; the **feature-specific** box may not.
-- `oracle` names the specific independent observation; `sev` is P0–P3 (below), set at plan
-  time; `result` is filled at run (PASS/FAIL/WARN/SKIP+reason).
+- `oracle` = the specific independent observation; `sev` = P0–P3, set at plan time.
+- **Results live only in the RESULTS block** — never written onto the frozen `Sn` lines
+  (the plan is snapshotted outside `qa/` at transition; see Reconciliation).
 
 ## 3 · The gate — state machine (`team-guard` PreToolUse hook)
 State is **recomputed from artifacts every call, never latched.**
@@ -98,10 +104,15 @@ block "no mutations before a plan — write qa/SCENARIOS.md (reads are fine)"
 ```
 
 ## 4 · Reconciliation — closing gate
-- **Every `Sn` in the FROZEN plan carries a result** (PASS/FAIL/WARN/SKIP+reason); **no
-  silent drop.** The report is reconciled against the **frozen snapshot, not the live file**
-  — so QE can't shrink the plan post-hoc to pass. Adding cases later is encouraged; only
-  shrinking below the frozen set is caught.
+At EXPLORE→VERIFY the hook snapshots the **`Sn` definitions** (id|action|observable|oracle|
+severity) into its own state dir, **outside `qa/`** — authoritative and immutable. QE then
+runs the plan and fills the **RESULTS block** in the working `qa/SCENARIOS.md`
+(`Sn: verdict | evidence`). The closing gate **reconciles the RESULTS `Sn`-set against the
+FROZEN `Sn`-set** — every frozen `Sn` must have a result (PASS/FAIL/WARN/SKIP+reason), **no
+silent drop.** Because the source of truth is the frozen snapshot (not the editable working
+file): QE can't shrink the plan to pass, and **severity is read from the frozen copy** so it
+can't be downgraded post-hoc. Adding new cases later is encouraged; only shrinking below the
+frozen set is caught.
 
 ## 5 · Severity → consequence
 - **P0** blocks merge / hard-stop / escalate · **P1** blocks ship · **P2** tracked,
@@ -133,7 +144,8 @@ failure-modes box real. This is the quality layer the machine can't supply.
 - **Frozen plan** → can't shrink post-hoc to pass reconciliation.
 - **State not latched** → can't flip-to-VERIFY then delete the plan.
 - **Oracle independent of the SUT** → can't pass on the system's own say-so.
-- **Severity frozen** → can't downgrade a failure after the fact.
+- **Severity frozen** → read from the frozen snapshot, not the working copy; can't be
+  downgraded after the fact.
 - Count / divergence rules are **honor-dressed** — backstopped only by reconciliation +
   the completeness review, not pretended to be machine-proof.
 
@@ -160,7 +172,11 @@ failure-modes box real. This is the quality layer the machine can't supply.
    `bin/team-guard` (qe case), staged on.
 2. Role-state stamp in `roster`/`startup`; cleanup in `remove_team`.
 3. Hook registration scoped to members (confirm `--settings`); **skip-perms canary first.**
-4. Canonical `SCENARIOS.md` template (columns + categories + mandatory box) + `roles/qe.md` wording.
+4. Adopt `qa/SCENARIOS.template.md` as the **version-controlled canonical** (home in the
+   repo, e.g. `roles/`) and have `ensure_team` **copy it into each QE's `qa/` at spawn**
+   (like `qa/CLAUDE.md`) — it must not live only in a throwaway `qa/`. Keep the template +
+   `roles/qe.md` + this spec in lockstep on the **RESULTS-block layout** (plan rows frozen;
+   results in the separate RESULTS block; reconcile against the frozen snapshot).
 5. Rewrite the dev→QE handoff in `roles/developer.md` + `roles/pm.md` (the six handoff items;
    examples WITH results as floor-not-scope; sharpened oracle; flag unobservable claims).
 6. Tests (unit + acceptance), live smoke + canary, QE self-adversarial pass, completeness-review step.
