@@ -144,6 +144,15 @@ explicit tradeoff of deferring the completeness review (below) — Eric's v1 cal
 backstops that remain are the handoff (a solid floor + risk surface + oracle) and a human
 glance at `SCENARIOS.md` whenever one happens. Flagged so it's signed off knowingly.
 
+**Where the weight moved with the review gone (QE's note):**
+- The **shape-check is now the sole automated transition gate.** It catches empty/omitted
+  (missing category, empty feature-specific box, malformed `Sn`) but not junk-but-shaped —
+  the residual above. So its correctness is load-bearing: the grep must not false-pass (e.g.
+  headers inside code fences) — see §7.
+- **SKIP-approval is the only human-in-the-loop in v1, and only on the SKIP path.** A QE that
+  marks everything PASS/FAIL never touches a human. Consistent with the mechanical-v1 choice —
+  flagged so the narrowness of the human touchpoint is explicit.
+
 ## 7 · Silent-soft defenses (the gate failing to fire, undetected)
 - **Skip-perms behavior — POC-VERIFIED 2026-12-20 (gating risk #1 retired).** A minimal
   PreToolUse hook was run against headless `claude --dangerously-skip-permissions`: it both
