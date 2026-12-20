@@ -34,6 +34,13 @@ adversarial.
 5. **Enforcement must be proven to fire.** If the gate's wiring (role stamp + hook
    registration) silently breaks, we're back to soft without noticing — so the gate
    itself must be tested (incl. QE adversarially testing its own gate).
+6. **The dev→QE handoff shape decides whether adversarial planning is even possible**
+   (QE's follow-up, as important as the gate). A pass/fail checklist is *terminal* — it
+   makes QE confirm answers. Invariants + risk surface + a guaranteed observable oracle
+   are *generative* — they make QE hunt for how things break. The dev must **withhold
+   expected results** (give interface + invariants + risk + oracle, not a checklist) and
+   **guarantee an oracle** for every claimed behavior (no oracle = spec defect). Most of
+   the quality lever is on the dev's side of the handoff, not the QE's.
 
 ## Fix (summary)
 An artifact-grounded **state machine** enforced by `team-guard`: `EXPLORE` (bounded
