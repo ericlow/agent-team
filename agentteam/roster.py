@@ -214,18 +214,25 @@ _ROLE_TEMPLATE = {"dev": "developer", "review": "reviewer", "pm": "pm"}
 
 
 def _team_context(repo: str, pfx: str, mode: str, tk: str, branch: str,
-                  wt_path: str, roles: list[str]) -> str:
+                  base: str, roles: list[str]) -> str:
     """A short orientation block appended to every member's prompt: who the
-    teammates are (herdr agent names), the branch/worktree they share, and the
-    topology. This is how the role templates (written for the standing model)
-    learn they are in a self-contained team with no TL."""
+    teammates are (herdr agent names), the own-folder/commit-to-trigger workflow,
+    and the topology. This is how the role templates (written for the standing
+    model) learn they are in a self-contained team with no TL."""
     lc = pfx.lower()
     roster = ", ".join(f"{r}=`{naming.member_name(lc, tk, r)}`" for r in roles)
     topo = "Dev↔QE, Dev↔Reviewer" + (", PM↔all" if "pm" in roles else "")
     return (
         f"\n\n## Your team (`{tk}`)\n"
-        f"You are the **{{ROLE}}** on team `{tk}` (mode {mode}) in {repo}. The team "
-        f"shares one worktree `{wt_path}` on branch `{branch}`.\n"
+        f"You are the **{{ROLE}}** on team `{tk}` (mode {mode}) in {repo}. "
+        f"**Each member works in its own folder** (its own git worktree of this repo), "
+        f"so nobody sees anyone else's unsaved work. The Dev owns branch `{branch}`.\n"
+        f"- **Dev:** commit to `{branch}` when a change is ready — never expose incomplete work. "
+        f"That commit is the signal for review and QE.\n"
+        f"- **Reviewer & QE:** act only on **committed** work, never the Dev's uncommitted scratch. "
+        f"You see the Dev's commits instantly via shared git history — no push needed "
+        f"(`git diff {base}...{branch}` for the review; QE tests the committed/deployed system).\n"
+        f"- **PM** (if present): coordinates only; needs no code — generally just a web browser.\n"
         f"Teammates (herdr agent names): {roster}.\n"
         f"Topology: {topo}. There is **no TL** — report to Eric. "
         f"Message a teammate with `herdr agent prompt <name> \"...\"`.\n"
@@ -244,39 +251,42 @@ def render_member(role: str, repo: str, pfx: str, tk: str, ctx: str) -> str:
 
 def ensure_team(repo: str, pfx: str, mode: str, dev_tier: str,
                 name: str | None = None) -> dict:
-    """Create a team: one in-tree herdr worktree (nested under the repo anchor),
-    with each member seated in its own tab (Dev on the root pane). Idempotent on
-    (mode, name): if the team's workspace already exists for this repo, no-op.
+    """Create a team: one in-tree herdr worktree PER MEMBER (each nested under the
+    repo anchor as its own sidebar line). Idempotent on (mode, name): if the Dev's
+    worktree already exists for this repo, no-op.
 
-    Members share the worktree so QE/Reviewer see the Dev's uncommitted work.
-    Returns {teamkey, created, [branch, path, members]}.
+    Each member works in its own folder, so nobody sees another's unsaved work.
+    The Dev owns the team branch; the Reviewer/QE read its COMMITTED work via the
+    shared git object store (no push needed). Returns {teamkey, created,
+    [branch, members]}.
     """
     tk = naming.teamkey(mode, name)
-    label = naming.team_label(pfx, tk)
-    existing = _ws(label, repo)
+    dev_label = naming.member_label(pfx, tk, "dev")
+    existing = _ws(dev_label, repo)
     if existing:
         print(f"• team {tk} already up in {existing['workspace_id']} — no-op")
         return {"teamkey": tk, "created": False}
 
     roles = naming.mode_roles(mode)
-    branch = naming.team_branch(pfx.lower(), tk)
-    base = gitutil.base_branch(repo)
-    wt_path = str(Path(repo) / "worktrees" / tk)
-
-    gitutil.git_exclude(repo, "worktrees/")   # hide the in-tree worktree (local, uncommitted)
-    pane = herdr.worktree_create(repo, base, branch, label, path=wt_path)
-    if not pane:
-        raise RuntimeError("could not create team worktree")
-    ws = pane.split(":")[0]
-    ctx = _team_context(repo, pfx, mode, tk, branch, wt_path, roles)
     lc = pfx.lower()
+    branch = naming.team_branch(lc, tk)
+    base = gitutil.base_branch(repo)
+
+    gitutil.git_exclude(repo, "worktrees/")   # hide the in-tree worktrees (local, uncommitted)
+    ctx = _team_context(repo, pfx, mode, tk, branch, base, roles)
     members = []
     for role in roles:
         aname = naming.member_name(lc, tk, role)
         model = naming.role_model(role, dev_tier)
+        label = naming.member_label(pfx, tk, role)
+        mbranch = naming.member_branch(lc, tk, role)
+        wt_path = str(Path(repo) / "worktrees" / naming.member_subdir(tk, role))
+        pane = herdr.worktree_create(repo, base, mbranch, label, path=wt_path)
+        if not pane:
+            raise RuntimeError(f"could not create {role} worktree")
         cwd = str(Path(wt_path) / "qa") if role == "qe" else wt_path
-        # QE's role is its cwd's CLAUDE.md — build qa/ BEFORE the tab, or herdr
-        # opens the tab in $HOME (dir not yet there) and the agent blocks.
+        # QE's role is its cwd's CLAUDE.md — build qa/ BEFORE the agent starts, or
+        # herdr opens the pane before the dir exists and the agent blocks.
         rolefile = None
         if role == "qe":
             qa = qa_setup(repo, pfx, qa_dir=cwd)
@@ -284,35 +294,59 @@ def ensure_team(repo: str, pfx: str, mode: str, dev_tier: str,
             cm.write_text(cm.read_text() + ctx.replace("{ROLE}", "qe"))
         else:
             rolefile = render_member(role, repo, pfx, tk, ctx)
-        mpane = pane if role == "dev" else herdr.tab_create(ws, label=role, cwd=cwd)
         startup.claude_trust(cwd)
-        ok = startup.start_worker(aname, mpane, model, role_file=rolefile, skip_permissions=True)
+        ok = startup.start_worker(aname, pane, model, role_file=rolefile, skip_permissions=True)
         if role == "dev" and ok:
             startup.await_ready(aname, 120)
-        members.append({"role": role, "name": aname, "ready": ok})
-        print(f"  {'started' if ok else 'FAILED '} {aname}  ({role}, {model})")
-    return {"teamkey": tk, "created": True, "branch": branch, "path": wt_path, "members": members}
+        members.append({"role": role, "name": aname, "label": label,
+                        "branch": mbranch, "path": wt_path, "ready": ok})
+        print(f"  {'started' if ok else 'FAILED '} {aname}  ({role}, {model}) [{label}]")
+    return {"teamkey": tk, "created": True, "branch": branch, "members": members}
+
+
+def _team_worktrees(repo: str, pfx: str) -> list[dict]:
+    """Every member worktree on `repo`, tagged with (teamkey, role). Each element:
+    {tk, role, ws, label, branch, path}. The grouping primitive for teams()/removal."""
+    by_ws = {w.get("workspace_id"): w for w in herdr.workspaces()}
+    out = []
+    for wt in herdr.worktrees(repo):
+        if wt.get("is_linked_worktree") is not True:
+            continue
+        wsid = wt.get("open_workspace_id")
+        label = (by_ws.get(wsid) or {}).get("label", "") if wsid else ""
+        parsed = naming.parse_member_label(pfx, label)
+        if not parsed:
+            continue
+        tk, role = parsed
+        out.append({"tk": tk, "role": role, "ws": wsid, "label": label,
+                    "branch": wt.get("branch"), "path": wt.get("path")})
+    return out
 
 
 def teams(repo: str, pfx: str) -> list[dict]:
-    """Every team on `repo`: its herdr worktree whose label is `<PFX>_<teamkey>`.
-    Returns {teamkey, label, branch, ws, members}."""
-    want = f"{pfx}_"
-    by_ws = {w.get("workspace_id"): w for w in herdr.workspaces()}
-    agents = herdr.agents()
-    out = []
-    for wt in herdr.worktrees(repo):
-        wsid = wt.get("open_workspace_id")
-        w = by_ws.get(wsid) if wsid else None
-        label = (w or {}).get("label", "")
-        if not label.startswith(want) or wt.get("is_linked_worktree") is not True:
-            continue
-        tk = label[len(want):]
-        mem = sorted(a.get("name") for a in agents
-                     if a.get("name", "").startswith(f"{pfx.lower()}-{tk}-"))
-        out.append({"teamkey": tk, "label": label, "branch": wt.get("branch"),
-                    "ws": wsid, "members": mem})
-    return out
+    """Every team on `repo`, grouped from its per-member worktrees. Each team is
+    identified by its teamkey; the Dev worktree carries the team branch.
+    Returns [{teamkey, branch, members: [role,...]}]."""
+    grouped: dict[str, dict] = {}
+    for m in _team_worktrees(repo, pfx):
+        g = grouped.setdefault(m["tk"], {"teamkey": m["tk"], "branch": None, "members": []})
+        g["members"].append(m["role"])
+        if m["role"] == "dev":
+            g["branch"] = m["branch"]
+    for g in grouped.values():
+        g["members"] = sorted(g["members"])
+    return sorted(grouped.values(), key=lambda g: g["teamkey"])
+
+
+def remove_team(repo: str, pfx: str, tk: str) -> list[str]:
+    """Tear down every member worktree of team `tk` (Dev + QE + Reviewer + PM).
+    Returns the roles removed. Empty if no such team."""
+    removed = []
+    for m in _team_worktrees(repo, pfx):
+        if m["tk"] == tk and m["ws"]:
+            herdr.worktree_remove(m["ws"])
+            removed.append(m["role"])
+    return sorted(removed)
 
 
 def spawn_worker(repo: str, pfx: str, tier: str, task: str | None = None,

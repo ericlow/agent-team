@@ -4,9 +4,10 @@ Newest first, grouped by date (`YYYY-MM-DD`). Each entry is a **what** line (≤
 
 ## 2026-12-19
 
-- Teams model: `team-dev-qe`/`team-pm-dev-qe` build a self-contained team (Dev+QE+Reviewer[+PM]) as ONE in-tree worktree, members as tabs under the repo-root anchor
-  - why: a team must be independently inspectable — `herdr worktree create --path <repo>/worktrees/<team>` puts files in the project tree (IDE-visible) while herdr still nests them under the anchor shell; ~/.herdr burial was the only real objection to herdr worktrees
-  - why: members share one worktree/branch so QE/Reviewer see the Dev's uncommitted work; the nested worktree is hidden via `.git/info/exclude` (local, never committed) so the project's committed git is untouched
+- Teams model: `team-dev-qe`/`team-pm-dev-qe` build a self-contained team (Dev+QE+Reviewer[+PM]) as ONE in-tree worktree PER MEMBER, each its own clickable line under the repo-root anchor (supersedes same-day "members as tabs")
+  - why: tabs in one workspace were unreachable — the herdr TUI can't surface non-active tabs as their own lines, so QE/Reviewer couldn't be clicked into and a finished member showed no distinct status light
+  - why: dropped the shared checkout — QE is a black-box tester barred from reading source and the Reviewer reviews committed snapshots, so neither needs the Dev's uncommitted work; members read its commits via the shared git object store, no push
+  - why: a dev should never expose incomplete work — the Dev commits to trigger review/QE (best practice), which removes the only thing the shared checkout bought: peeking at unsaved scratch
 - Reviewer is now in every team (Dev↔Reviewer); teams are keyed (mode, name) and idempotent — re-running a mode is a no-op, `--name` makes a new team
 - Add `team-ls` + `team-rm <teamkey>` (clean teardown via `herdr worktree remove` — closes the teardown gap QE flagged)
 - Add an acceptance-test layer (real herdr, no agents) for team create/idempotency/teardown — a regression guard that a faked herdr can't give

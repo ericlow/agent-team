@@ -121,7 +121,8 @@ def team_pool(argv=None):
             print(f"  {word:<8} {str(status):<9} {str(ready):<7} {name}")
 
 
-# --- teams (mode = role composition; one in-tree worktree, members as tabs) --
+# --- teams (mode = role composition; one in-tree worktree PER MEMBER, each its
+#     own line under the repo anchor) --
 def _split_name(args: list[str]) -> tuple[str | None, list[str]]:
     """Consume `--name <id>` if present → (name, rest)."""
     if "--name" in args:
@@ -162,7 +163,8 @@ def team_ls(argv=None):
         return
     print(f"Teams for {pfx} ({repo}):")
     for t in ts:
-        print(f"  {t['teamkey']:<10} branch={t['branch']:<14} {', '.join(t['members']) or '(no members)'}")
+        branch = t.get("branch") or "?"
+        print(f"  {t['teamkey']:<10} branch={branch:<16} {', '.join(t['members']) or '(no members)'}")
 
 
 def team_rm(argv=None):
@@ -172,11 +174,10 @@ def team_rm(argv=None):
     tk = args[0]
     _require_server()
     repo, pfx = _ctx()
-    w = roster._ws(naming.team_label(pfx, tk), repo)
-    if not w:
+    removed = roster.remove_team(repo, pfx, tk)
+    if not removed:
         _die(f"no team '{tk}' for {pfx} in {repo} (see team-ls)")
-    herdr.worktree_remove(w["workspace_id"])
-    print(f"removed team {tk}")
+    print(f"removed team {tk} ({', '.join(removed)})")
 
 
 # --- team-watch --------------------------------------------------------------

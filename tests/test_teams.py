@@ -46,6 +46,32 @@ def test_team_label_branch_member():
     assert naming.member_name("ag", "dqp", "pm") == "ag-dqp-pm"
 
 
+def test_member_label_dev_plain_others_suffixed():
+    assert naming.member_label("AG", "dq", "dev") == "AG_dq"
+    assert naming.member_label("AG", "dq", "qe") == "AG_dq_qe"
+    assert naming.member_label("AG", "dq", "review") == "AG_dq_review"
+    assert naming.member_label("AG", "dq-foo", "pm") == "AG_dq-foo_pm"
+
+
+def test_member_branch_and_subdir():
+    assert naming.member_branch("ag", "dq", "dev") == "ag/dq"
+    assert naming.member_branch("ag", "dq", "qe") == "ag/dq-qe"
+    assert naming.member_branch("ag", "dq-foo", "review") == "ag/dq-foo-review"
+    assert naming.member_subdir("dq", "dev") == "dq"
+    assert naming.member_subdir("dq", "qe") == "dq-qe"
+
+
+def test_parse_member_label_roundtrips_and_rejects():
+    # round-trips for every role, including named teams (tk uses '-', role uses '_')
+    for tk in ("dq", "dqp", "dq-foo"):
+        for role in ("dev", "qe", "review", "pm"):
+            assert naming.parse_member_label("AG", naming.member_label("AG", tk, role)) == (tk, role)
+    # rejects non-members: wrong prefix, bare prefix, and the pool worker label
+    assert naming.parse_member_label("AG", "ZZ_dq") is None
+    assert naming.parse_member_label("AG", "AG_") is None
+    assert naming.parse_member_label("AG", "AG_dev-Opus-2") is None
+
+
 def test_is_mode():
     assert naming.is_mode("dev+qe")
     assert naming.is_mode("dev+qe+pm")
@@ -73,35 +99,42 @@ def test_team_create_idempotent_teardown(monkeypatch, tmp_path):
     _git(repo, "commit", "-q", "--allow-empty", "-m", "init")
 
     pfx = roster.resolve_prefix(repo)
-    label = naming.team_label(pfx, "dq")
+    dev_label = naming.member_label(pfx, "dq", "dev")
     try:
         res = roster.ensure_team(repo, pfx, "dev+qe", "sonnet")
         assert res["created"] is True
         assert res["teamkey"] == "dq"
 
-        # worktree is IN-TREE
+        # one IN-TREE worktree PER MEMBER (dev + qe + review), each its own dir
         assert os.path.isdir(os.path.join(repo, "worktrees", "dq"))
-        # QE's qa/ exists (co-located in the team worktree)
-        assert os.path.isfile(os.path.join(repo, "worktrees", "dq", "qa", "CLAUDE.md"))
-        # in-tree worktree hidden via LOCAL exclude (not committed .gitignore)
+        assert os.path.isdir(os.path.join(repo, "worktrees", "dq-qe"))
+        assert os.path.isdir(os.path.join(repo, "worktrees", "dq-review"))
+        # QE's qa/ lives in the QE worktree (its own folder, not the Dev's)
+        assert os.path.isfile(os.path.join(repo, "worktrees", "dq-qe", "qa", "CLAUDE.md"))
+        # in-tree worktrees hidden via LOCAL exclude (not committed .gitignore)
         excl = os.path.join(repo, ".git", "info", "exclude")
         assert "worktrees/" in open(excl).read()
         assert not os.path.exists(os.path.join(repo, ".gitignore"))
 
-        # team node exists with one tab per member (dev+qe+review = 3)
-        w = roster._ws(label, repo)
-        assert w is not None
-        assert w.get("tab_count") == 3
+        # the team groups from its member worktrees: one team, three member lines
+        ts = roster.teams(repo, pfx)
+        assert len(ts) == 1
+        assert ts[0]["teamkey"] == "dq"
+        assert ts[0]["members"] == ["dev", "qe", "review"]
+        assert ts[0]["branch"] == naming.team_branch(pfx.lower(), "dq")
+        # each member is its own linked-worktree workspace under the repo anchor
+        assert {m["role"] for m in roster._team_worktrees(repo, pfx)} == {"dev", "qe", "review"}
 
-        # idempotent: re-run is a no-op, still exactly one team node
+        # idempotent: re-run is a no-op, still exactly one Dev line
         res2 = roster.ensure_team(repo, pfx, "dev+qe", "sonnet")
         assert res2["created"] is False
-        assert sum(1 for x in herdr.workspaces() if x.get("label") == label) == 1
+        assert sum(1 for x in herdr.workspaces() if x.get("label") == dev_label) == 1
 
-        # teardown removes the worktree + node
-        herdr.worktree_remove(w["workspace_id"])
-        assert roster._ws(label, repo) is None
+        # teardown removes every member worktree + line
+        assert roster.remove_team(repo, pfx, "dq") == ["dev", "qe", "review"]
+        assert roster.teams(repo, pfx) == []
         assert not os.path.isdir(os.path.join(repo, "worktrees", "dq"))
+        assert not os.path.isdir(os.path.join(repo, "worktrees", "dq-qe"))
     finally:
         # belt-and-suspenders: drop any workspace still tied to this repo
         rr = os.path.realpath(repo)

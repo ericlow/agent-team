@@ -177,3 +177,47 @@ def team_branch(pfx_lc: str, tk: str) -> str:
 def member_name(pfx_lc: str, tk: str, role: str) -> str:
     """herdr agent name for a team member: ('ag','dq','dev') -> 'ag-dq-dev'."""
     return f"{pfx_lc}-{tk}-{role}"
+
+
+# Members each get their OWN git worktree (so herdr nests each as its own line
+# under the repo anchor). The Dev owns the team branch/worktree; the others get a
+# sibling worktree on a throwaway branch and read the Dev's COMMITTED work via the
+# shared object store. Role suffix uses '_' while teamkey names use '-', so a label
+# parses back unambiguously (AG_dq-foo_qe -> team 'dq-foo', role 'qe').
+_MEMBER_ROLE_SUFFIXES = ("qe", "review", "pm")
+
+
+def member_label(pfx: str, tk: str, role: str) -> str:
+    """Workspace label for a member line: Dev keeps the plain team label
+    ('AG','dq','dev') -> 'AG_dq'; others are role-suffixed -> 'AG_dq_qe'."""
+    return team_label(pfx, tk) if role == "dev" else f"{pfx}_{tk}_{role}"
+
+
+def member_branch(pfx_lc: str, tk: str, role: str) -> str:
+    """Branch for a member's worktree: Dev on the team branch ('ag','dq','dev')
+    -> 'ag/dq'; others on a throwaway sibling -> 'ag/dq-qe' (git needs a distinct
+    branch per worktree; they never commit — they read the Dev's branch)."""
+    return team_branch(pfx_lc, tk) if role == "dev" else f"{pfx_lc}/{tk}-{role}"
+
+
+def member_subdir(tk: str, role: str) -> str:
+    """In-tree worktree subdir under worktrees/: Dev -> 'dq', others -> 'dq-qe'."""
+    return tk if role == "dev" else f"{tk}-{role}"
+
+
+def parse_member_label(pfx: str, label: str) -> tuple[str, str] | None:
+    """Inverse of member_label: a workspace label -> (teamkey, role), or None if it
+    is not a team-member label. 'AG_dq' -> ('dq','dev'); 'AG_dq_qe' -> ('dq','qe');
+    'AG_dq-foo_review' -> ('dq-foo','review'). Rejects the pool worker label
+    ('AG_dev-Opus-2') so team listing never mistakes a loose worker for a team."""
+    head = f"{pfx}_"
+    if not label.startswith(head):
+        return None
+    rest = label[len(head):]
+    if not rest or rest.startswith("dev-"):      # pool worker label (AG_dev-Opus-2)
+        return None
+    for role in _MEMBER_ROLE_SUFFIXES:
+        if rest.endswith(f"_{role}"):
+            tk = rest[: -len(role) - 1]
+            return (tk, role) if tk else None
+    return (rest, "dev")

@@ -41,7 +41,7 @@ A team is identified by **(mode, name)**; `name` defaults to `default`.
 | mode X, `--name foo` | create `(X, foo)` — a new named team |
 | mode Y (different), no name | create `(Y, default)` — a new team |
 
-## Isolation — one in-tree worktree per team, members as tabs (Layout A)
+## Isolation — one in-tree worktree PER MEMBER, each its own line (revised 2026-12-19)
 
 - A team = **one herdr-managed git worktree** on **one branch**, placed **inside the
   project tree** via `herdr worktree create --path <repo>/worktrees/<teamkey>`. Members
@@ -56,19 +56,23 @@ A team is identified by **(mode, name)**; `name` defaults to `default`.
   **never committed**, so the project's tracked files are untouched and `git status`
   stays clean. (Confirmed: sibling/`~/.herdr` worktrees are invisible to status;
   in-tree ones need this one local exclude line.)
-- **Members are tabs/panes** in the team's workspace, one agent each:
-  Dev (cwd = worktree root), QE (cwd = `qa/`), Reviewer, PM (optional).
+- **Each member gets its OWN in-tree worktree**, so herdr nests each as its own
+  clickable line (its own status light) under the repo anchor — not tabs in one
+  node, which the TUI can't surface individually. The Dev owns the team branch and
+  worktree; QE/Reviewer/PM get a sibling worktree on a throwaway branch and read the
+  Dev's **committed** work via the shared git object store (no push needed). Nobody
+  sees anyone else's unsaved work — the Dev commits when a change is ready, and that
+  commit is the trigger for review/QE. (Revised 2026-12-19; see below.)
 
 Resulting sidebar:
 
 ```
 agent-team                 ← anchor: repo-root shell (filesystem work)
-  AG_dq                    ← team "dq": in-tree worktree worktrees/dq, branch ag/dq
-    ├─ dev        (tab)
-    ├─ qe         (tab, cwd qa/)
-    └─ review     (tab)
-  AG_dq-foo                ← a named team, same shape
-    └─ …
+  AG_dq              ← team "dq" Dev: worktrees/dq,        branch ag/dq
+  AG_dq_qe           ← QE:          worktrees/dq-qe,     branch ag/dq-qe  (cwd qa/)
+  AG_dq_review       ← Reviewer:    worktrees/dq-review, branch ag/dq-review
+  AG_dq-foo          ← a named team's Dev, same shape
+  …
 ```
 
 ## Naming (globally unique, off the repo prefix)
@@ -78,17 +82,29 @@ agent-team                 ← anchor: repo-root shell (filesystem work)
 
 | thing | pattern | example |
 |---|---|---|
-| worktree dir (in-tree) | `<repo>/worktrees/<teamkey>` | `agent-team/worktrees/dq` |
-| branch (one per team) | `<pfx>/<teamkey>` | `ag/dq`, `ag/dq-foo` |
-| team workspace label | `<PFX>_<teamkey>` | `AG_dq`, `AG_dq-foo` |
-| member tab / agent name | `<pfx>-<teamkey>-<role>` | `ag-dq-dev`, `ag-dq-qe`, `ag-dq-review`, `ag-dqp-pm` |
+| Dev worktree dir (in-tree) | `<repo>/worktrees/<teamkey>` | `agent-team/worktrees/dq` |
+| member worktree dir | `<repo>/worktrees/<teamkey>-<role>` | `worktrees/dq-qe`, `worktrees/dq-review` |
+| Dev / team branch | `<pfx>/<teamkey>` | `ag/dq`, `ag/dq-foo` |
+| member branch (throwaway) | `<pfx>/<teamkey>-<role>` | `ag/dq-qe`, `ag/dq-review` |
+| member workspace label | Dev `<PFX>_<teamkey>`; others `<PFX>_<teamkey>_<role>` | `AG_dq`, `AG_dq_qe`, `AG_dq_review` |
+| member agent name | `<pfx>-<teamkey>-<role>` | `ag-dq-dev`, `ag-dq-qe`, `ag-dq-review`, `ag-dqp-pm` |
 
-## Node layout (D2)
+## Node layout (D2) — revised 2026-12-19
 
-Anchor + nested teams + member tabs, as shown above. The **anchor** is the repo-root
-source-checkout node (a real shell for filesystem work). Each **team** is one node
-nested under it; each team's **members** are tabs under the team node. Eric chose this
-(Layout A) over one-worktree-per-member so QE/Reviewer share the Dev's exact checkout.
+Anchor + one nested line **per member**, as shown above. The **anchor** is the
+repo-root source-checkout node (a real shell for filesystem work). Each member is a
+linked-worktree workspace nested under it by shared repo key.
+
+**Why this replaced "members as tabs" (Layout A):** the tab layout crammed all members
+into one workspace node, and the herdr TUI can't surface non-active tabs as their own
+clickable lines — QE and Reviewer were effectively unreachable, and a member finishing
+gave no distinct status light. The fix is one worktree per member so each is its own
+line. The original reason for sharing one checkout — "QE/Reviewer see the Dev's
+uncommitted work" — doesn't survive scrutiny: QE is a black-box tester barred from
+reading source, and the Reviewer reviews **committed** snapshots (best practice; a dev
+should never expose incomplete work). So members read the Dev's committed work via the
+shared object store, which needs no shared checkout and no push. The only behaviour
+lost is peeking at unsaved scratch, which is undesirable anyway.
 
 ## Lifecycle / commands
 
@@ -96,11 +112,11 @@ nested under it; each team's **members** are tabs under the team node. Eric chos
 team-dev-qe     [opus|sonnet|haiku] [--name <id>]   # mode dev+qe        (Dev+QE+Reviewer)
 team-pm-dev-qe  [opus|sonnet|haiku] [--name <id>]   # mode dev+qe+pm     (+PM)
 team-ls                                             # list teams on this repo
-team-rm <teamkey>                                   # herdr worktree remove (closes the node + its tabs, removes the in-tree worktree)
+team-rm <teamkey>                                   # herdr worktree remove on EVERY member worktree (closes each line, removes each in-tree worktree)
 ```
 
-- Each create is idempotent on `(mode, name)` per the table above.
-- `team-rm` resolves the teardown gap QE flagged: the unit of teardown is a team.
+- Each create is idempotent on `(mode, name)`: the Dev's worktree is the team's existence marker.
+- `team-rm` resolves the teardown gap QE flagged: the unit of teardown is a team — it removes all member worktrees, not just the Dev's.
 - Deferred (kept in the design, built later): the **shared management layer** — a
   PM + TL over **dynamically-created devs** (the old `team-up` crew + worker pool).
   Not the current model, but a wanted future *mode*, so naming/roster stay general
