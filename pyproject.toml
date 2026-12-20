@@ -26,6 +26,13 @@ team-pm-dev-qe = "agentteam.cli:team_pm_dev_qe"
 team-ls        = "agentteam.cli:team_ls"
 team-rm        = "agentteam.cli:team_rm"
 
+[tool.pytest.ini_options]
+# Only collect the real suite. Teams place in-tree worktrees under worktrees/,
+# each a full checkout with its own tests/ — bare `pytest` would otherwise recurse
+# into them and die on duplicate test modules.
+testpaths = ["tests"]
+norecursedirs = ["worktrees", ".rendered", ".venv"]
+
 [tool.setuptools]
 packages = ["agentteam"]
 
