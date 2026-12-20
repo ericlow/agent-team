@@ -8,6 +8,10 @@ Newest first, grouped by date (`YYYY-MM-DD`). Each entry is a **what** line (≤
   - why: tabs in one workspace were unreachable — the herdr TUI can't surface non-active tabs as their own lines, so QE/Reviewer couldn't be clicked into and a finished member showed no distinct status light
   - why: dropped the shared checkout — QE is a black-box tester barred from reading source and the Reviewer reviews committed snapshots, so neither needs the Dev's uncommitted work; members read its commits via the shared git object store, no push
   - why: a dev should never expose incomplete work — the Dev commits to trigger review/QE (best practice), which removes the only thing the shared checkout bought: peeking at unsaved scratch
+- QE member now boots in its worktree's `qa/` (cd the pane before agent start), restoring source isolation
+  - why: QE black-box verification caught it — `worktree_create` roots the pane at the worktree root, so the QE loaded the repo CLAUDE.md (not its qa/ role) with the full source in cwd
+- team-rm now deletes each member's branch, not just its worktree
+  - why: `herdr worktree remove` leaves the branch, so repeated create/remove cycles accrued dangling `ag/<tk>-qe`/`-review` refs
 - pytest: restrict collection to `tests/` (ignore in-tree `worktrees/`) so bare `pytest` still works when teams exist
   - why: each member worktree is a full checkout with its own tests/, so `pytest` from the repo root died on duplicate test modules
 - Reviewer is now in every team (Dev↔Reviewer); teams are keyed (mode, name) and idempotent — re-running a mode is a no-op, `--name` makes a new team

@@ -292,6 +292,9 @@ def ensure_team(repo: str, pfx: str, mode: str, dev_tier: str,
             qa = qa_setup(repo, pfx, qa_dir=cwd)
             cm = Path(qa) / "CLAUDE.md"
             cm.write_text(cm.read_text() + ctx.replace("{ROLE}", "qe"))
+            # worktree_create roots the pane at the worktree root; the QE must run
+            # in qa/ so Claude loads the qa/ role, not the repo CLAUDE.md. cd first.
+            startup.cd_pane(pane, cwd)
         else:
             rolefile = render_member(role, repo, pfx, tk, ctx)
         startup.claude_trust(cwd)
@@ -339,13 +342,21 @@ def teams(repo: str, pfx: str) -> list[dict]:
 
 
 def remove_team(repo: str, pfx: str, tk: str) -> list[str]:
-    """Tear down every member worktree of team `tk` (Dev + QE + Reviewer + PM).
-    Returns the roles removed. Empty if no such team."""
-    removed = []
+    """Tear down every member worktree of team `tk` (Dev + QE + Reviewer + PM) and
+    delete their branches. Returns the roles removed. Empty if no such team."""
+    removed, branches = [], []
     for m in _team_worktrees(repo, pfx):
         if m["tk"] == tk and m["ws"]:
             herdr.worktree_remove(m["ws"])
             removed.append(m["role"])
+            if m.get("branch"):
+                branches.append(m["branch"])
+    if removed:
+        # herdr worktree remove deletes the worktree but NOT its branch — prune the
+        # registry then delete the branches, or repeated teams accrue dangling refs.
+        subprocess.run(["git", "-C", repo, "worktree", "prune"], capture_output=True, text=True)
+        for b in branches:
+            subprocess.run(["git", "-C", repo, "branch", "-D", b], capture_output=True, text=True)
     return sorted(removed)
 
 

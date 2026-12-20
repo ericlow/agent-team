@@ -90,6 +90,7 @@ def test_team_create_idempotent_teardown(monkeypatch, tmp_path):
     monkeypatch.setattr(startup, "start_worker", lambda *a, **k: True)
     monkeypatch.setattr(startup, "await_ready", lambda *a, **k: True)
     monkeypatch.setattr(startup, "claude_trust", lambda *a, **k: None)
+    monkeypatch.setattr(startup, "cd_pane", lambda *a, **k: True)
 
     repo = str(tmp_path / "accrepo")
     os.makedirs(repo)

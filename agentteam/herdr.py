@@ -86,6 +86,10 @@ def panes(workspace: str) -> list[dict]:
     return _result(run("pane", "list", "--workspace", workspace), "panes")
 
 
+def pane_get(pane: str) -> dict:
+    return (run("pane", "get", pane, check=False).get("result") or {}).get("pane") or {}
+
+
 # --- commands ----------------------------------------------------------------
 def workspace_create(cwd: str, label: str) -> str:
     return extract_pane(run("workspace", "create", "--cwd", cwd, "--label", label, "--no-focus"))
@@ -112,6 +116,12 @@ def worktree_remove(workspace_id: str) -> None:
     """Remove a herdr-managed worktree: closes its workspace (and tabs) and deletes
     the worktree. Works because the worktree is herdr-managed (team teardown)."""
     run("worktree", "remove", "--workspace", workspace_id, "--force", check=False)
+
+
+def pane_run(pane: str, command: str) -> None:
+    """Send a command + Enter to a pane's shell. Used to cd the QE pane into qa/
+    before its agent starts (a worktree pane is rooted at the worktree root)."""
+    run("pane", "run", pane, command, check=False)
 
 
 def tab_create(workspace: str, label: str | None = None, cwd: str | None = None) -> str:

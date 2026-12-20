@@ -19,6 +19,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
 import time
 from pathlib import Path
 from typing import Callable
@@ -26,6 +27,24 @@ from typing import Callable
 from . import herdr
 
 _BYPASS_RE = re.compile(r"bypass permissions|yes, i accept", re.IGNORECASE)
+
+
+def cd_pane(pane: str, target: str, grace_s: int = 30,
+            sleep: Callable[[float], None] = time.sleep) -> bool:
+    """cd a pane's shell into `target` and confirm it landed, BEFORE starting an
+    agent there. herdr roots a worktree pane at the worktree root, but the QE must
+    run in its worktree's qa/ (so Claude auto-loads the qa/ CLAUDE.md role, not the
+    repo's). Re-sends each tick so a not-yet-ready shell can't drop the cd. Returns
+    False if it never confirms within grace_s."""
+    want = str(Path(target).resolve())
+    for _ in range(grace_s):
+        p = herdr.pane_get(pane)
+        cur = p.get("foreground_cwd") or p.get("cwd") or ""
+        if cur and str(Path(cur).resolve()) == want:
+            return True
+        herdr.pane_run(pane, f"cd {shlex.quote(want)}")
+        sleep(1)
+    return False
 
 
 def claude_trust(path: str) -> None:
