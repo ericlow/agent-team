@@ -1,289 +1,209 @@
 # Spec: QE planning gate (artifact-grounded state machine)
 
 Status: **DRAFT — for Eric's review 2026-12-20** · Co-developed by `ag-dq-dev` + `ag-dq-qe` (overnight)
-Problem: see `docs/qe-planning-gate-issue.md`.
+Problem + learnings: see `docs/qe-planning-gate-issue.md`. This is the consolidated spec;
+it supersedes the mid-debate detours (see "Retracted" below).
 
 ## Goal — two independent levers
-1. **Force a plan to exist, and be run** (the *gate*): make it structurally impossible to
-   start verifying before writing a test plan — and impossible to declare done with
-   planned-but-unrun cases. Still allow a little exploration first, because poking is how
-   real corner cases surface.
-2. **Make a good plan possible** (the *handoff contract*): the dev (and PM) hand QE the
-   **expected situations with expected results** (plus interface, risk surface, oracle,
-   safe env). That handed list is the **floor**; QE **adds** the cases the dev didn't
-   think of; the **union is the plan**.
+1. **The gate** — force a plan to *exist* and *be fully run*: impossible to start verifying
+   before a plan exists, impossible to declare done with planned-but-unrun cases.
+2. **The handoff contract** — make a *good* plan possible: what the dev (and PM) hand QE
+   decides whether adversarial planning can even happen.
 
-**The model is additive, floor-plus-hunt:**
-- Dev hands a list of expected situations + expected results.
-- QE adds the cases the dev didn't enumerate — **positive, negative, AND corner**: valid
-  paths the dev didn't list, bad inputs, partial/dirty state, concurrency, residue.
-- QE tests **black-box** — from outside, through the interface, against the contract,
-  **never reading source**. This is the standing method, not an option.
-- Dev's list + QE's added list = **the plan**.
-- QE executes the whole plan; the reconciliation gate closes it.
+**Additive, floor-plus-hunt.** Dev+PM hand the expected situations **with expected
+results** (the floor). QE **adds** the cases they missed — positive, negative, corner —
+all black-box. Floor + additions = the plan; QE runs all of it. The protective axis is
+**floor-vs-scope**: keep the results, forbid *stopping* at them. No re-deriving the dev's
+cases, no diff. QE's finding: the handoff is the bigger lever. Both ship together.
 
-QE does **not** re-derive the dev's cases, and there is **no "gap/diff" to hunt** — it is
-additive, not a cross-check. The protective axis is **floor-vs-scope:** the dev's cases
-are the floor, QE's added cases are the hunt above it; the failure to prevent is *stopping
-at the floor*, not *having* one. **QE's finding: the handoff is the bigger lever.** Both
-ship together.
+## Retracted (must NOT reappear — mid-debate wrong turns Eric/QE scrapped)
+- ❌ "Withhold expected results" / "no pass-fail checklist." Dev+PM DO hand situations
+  **with results** — the agreement floor that satisfies QE's own `no-agreement` gate.
+- ❌ "QE derives invariants first, then diffs the dev's list / the gap is where bugs hide."
+  It's additive, not a cross-check.
+- ❌ "Per-command exploration budget with an N." Replaced by a read/mutate gate.
 
 ## Non-goals
-- Guaranteeing a *good* plan outright. Layers raise the ceiling — the handoff gives a
-  solid floor, the gate + reconciliation force a plan that exists and is fully run, a
-  human/peer read is the final quality check. No layer alone guarantees quality.
-- Turning on the rest of `team-guard` (PM/reviewer no-edit, QE-no-source-write). Real, but
-  ships **separately** with its own verification. This spec is the scenarios gate only.
+- Guaranteeing a *good* plan by machine — see **Completeness review** (a hook forces
+  existence + execution, not adversarial quality).
+- Turning on the rest of `team-guard`. Ships **separately**, staged; this is the QE gate only.
 
-## What the dev (and PM) give QE — the handoff contract (the biggest quality lever)
-The real failure was **not** *having* E1–E4 — it was handing them over **as the scope
-(ceiling)**, so QE ran them and stopped. Fix: **forbid stopping at the floor, not delete
-the floor.** Expected situations *with results* are **required** — they are the oracle made
-concrete and the "agreement" that QE's own `[BLOCKED]: no agreement` gate demands.
+## 1 · Handoff — what the dev (and PM) give QE
+- **Expected situations WITH results** — concrete `input → expected observable` for every
+  known case. The **floor, not the scope.** Hand **all** of them — more floor is better;
+  withholding a known case loses the agreement and shrinks the floor. (The count was never
+  the problem; framing them as the whole scope was.)
+- **Interface** — call shape, inputs, outputs.
+- **Invariants** — what must stay true ("git stays clean", "names globally unique", "zero
+  residue after teardown"). Properties, handed as inputs; QE does not diff or re-derive them.
+- **Risk surface** — what the feature *touches* / was fragile ("mutates shared git state",
+  "depends on spawn timing", "lives in the prefix namespace"). Aims the hunt. **Not** the method.
+- **Oracle per claim** — a *specific* observation that is: **independent of the SUT's own
+  output** (not the command's stdout); **non-destructive, or paired with a residue sweep**;
+  **discriminating** (separates right from wrong, not merely "present"). **Hazards flagged:**
+  combination-only and timing-window observables. **No external observable → the dev flags a
+  spec defect up front.**
+- **Safe env + black-box tools** — sandbox + clearance for the dangerous cases
+  (concurrency, partial teardown, collision with a live team) and any tool bash can't reach.
+- **Not given:** the implementation; the situations framed as the complete scope.
 
-**The dev (and PM) give QE, in the issue/contract:**
-1. **Interface** — call shape, inputs, outputs. The edge of the black box.
-2. **Expected situations WITH expected results** — the known cases where input *and*
-   observable are both understood, as concrete `input → expected observable`. This is the
-   floor QE carries into the plan, and the agreement. **Hand *all* of them — more floor is
-   better; withholding a known case loses the agreement and shrinks the floor.** The count
-   was never the problem (last time's four were a fine floor); framing them as the whole
-   *scope* was. (Optionally: the properties that
-   must stay true — "git stays clean", "names unique", "zero residue" — as seeds for QE's
-   added cases. Just inputs that help QE hunt; not something QE diffs or re-derives.)
-3. **Risk surface** — what the feature *touches* and what's fragile ("mutates shared git
-   state", "depends on spawn timing", "lives in the prefix namespace"). Aims QE's added
-   hunt. A risk hint, **not** how it was built — method kills independence.
-4. **Oracle per claimed behavior — a SPECIFIC observation, not just "an observable
-   exists"** (too weak). Each must be:
-   - **Independent of the SUT's self-report** — not the command's own stdout (idempotency
-     uses a git/fs count, never the `• no-op` print).
-   - **Non-destructive, or paired with an independent residue sweep** — "the line is gone"
-     is not teardown-correct; sweep branches + worktree metadata + state files.
-   - **Discriminating, not merely present** — a bare count passes on correct-count /
-     wrong-labels; the observation must separate right from wrong.
-   - **Hazards flagged:** COMBINATION-only behaviors (commit crossing worktrees needs
-     dev-commit ∘ reviewer-read composed) and TIMING-window behaviors (spawn readiness)
-     are called out as hazards to plan around.
-   A behavior with no such observation → the dev flags it a **spec defect up front.**
-5. **Safe env + clearance + tools** — a sandbox and go-ahead for the dangerous cases
-   (concurrency, partial teardown, collision with a live team) and any black-box tool
-   standard bash can't reach. *QE won't plan what it can't safely run.*
+## 2 · Planning — QE side
+- **Inbound task = enter planning.** Treat the handoff as **input, never scope**.
+- **Plan = handed situations + QE-added POSITIVE / NEGATIVE / CORNER cases.** Additive — no
+  re-derive, no diff.
+- **Black-box is the standing method** — from outside, through the interface, never reading
+  source. Not an option.
+- **`SCENARIOS.md`:** the fixed categories are **non-exhaustive prompts** (N/A-with-reason
+  allowed) **plus one mandatory, non-N/A box: "feature-specific failure modes."** Each row:
+  `Sn | action | expected observable | oracle | severity | result`.
 
-**The dev does NOT give:** the implementation, or the expected situations framed as the
-complete scope. (The expected results ARE given — as the floor.)
+### `qa/SCENARIOS.md` format
+```
+## handed              (dev/PM situations+results, carried in — the floor; ALL of them)
+S1 | action | expected observable | oracle | sev | <result>
+## added: positive     (valid paths the dev didn't enumerate)   — prompt
+## added: negative     (bad inputs)                             — prompt
+## added: corner       (boundaries)                             — prompt
+## partial / dirty state                                        — prompt
+## concurrency                                                  — prompt
+## residue / teardown                                           — prompt
+## feature-specific failure modes   — MANDATORY, must be non-N/A (>=1 real Sn)
+```
+- Prompts may be `N/A — reason`; the **feature-specific** box may not.
+- `oracle` names the specific independent observation; `sev` is P0–P3 (below), set at plan
+  time; `result` is filled at run (PASS/FAIL/WARN/SKIP+reason).
 
-## Design — the state machine
-State is **derived from artifacts on disk**, never a flag the agent sets for itself (a
-self-set flag can be skipped straight to "done"). `team-guard` recomputes state each tool
-call and allows/blocks accordingly.
+## 3 · The gate — state machine (`team-guard` PreToolUse hook)
+State is **recomputed from artifacts every call, never latched.**
 
 | State | Detected by | Allowed | Blocked |
 |---|---|---|---|
-| **EXPLORE** | no valid `qa/SCENARIOS.md` | **read-only** recon (ls, git log/status/diff, `herdr … list/get`, cat, grep) + alignment messaging | **any mutation** (create/remove/run/write/rm) |
-| **VERIFY** | valid `qa/SCENARIOS.md` exists | everything — run the plan, report by scenario id | — |
+| **EXPLORE** | no valid *frozen* plan | **reads** (allowlist) + alignment messaging | **any mutation** |
+| **VERIFY** | valid plan exists (and frozen) | everything — run the plan | — |
 
-- **Transition EXPLORE → VERIFY = writing a well-formed `SCENARIOS.md`.** Authoring needs
-  **no Bash** (Read the contract, Write the plan), so the gate costs zero legitimate work.
-- **ALIGN** (pre-deploy: confirm testable, get the handoff) is the always-allowed messaging.
+- **Transition** = `SCENARIOS.md` exists + passes shape → the hook **freezes** the plan
+  (snapshot/hash into its **own state dir, outside `qa/`**).
+- **Read/mutate gate** (replaces the scrapped budget — it meters *state change*, the real
+  danger, not command count): EXPLORE allows an allowlist of read-only commands (`ls`,
+  `cat`, `grep`, `find`, `git log/status/diff/show`, `herdr … list/get`); anything
+  unclassifiable is treated as a **mutation** and blocked (**fails safe**). Gives "poke
+  before planning" as read-only inspection; running happens in VERIFY.
 
-### Mutation gate (replaces the per-command budget — QE's red-team)
-**Decision: scrap the budget; meter mutations, not commands.** A count is the wrong
-variable and a weak mechanism:
-- It only binds in EXPLORE, which QE leaves at will by writing a shape-passing plan — N
-  barely matters.
-- The counter must persist across fresh per-call hook processes (fragile under skip-perms),
-  and "a command" isn't a real unit (one bash call can loop over 100 ops).
-- A messaging exemption becomes verification-by-proxy (ask the dev to run commands).
-- Above all: the danger before planning is **state change**, not command count — ten reads
-  are harmless, one `team-rm` is catastrophic; a counter treats them equal.
-
-So **EXPLORE allows reads, zero mutations**; writing a valid `SCENARIOS.md` is the only
-thing that unlocks mutations (VERIFY). This gives Eric's "poke before planning" (read the
-deployed state + the contract freely) while metering the variable that matters.
-- **Consequence [D1 for Eric]:** pre-plan exploration is **read-only** — QE can *inspect*
-  the system, not *run* it, until a plan exists; all system-exercising happens in VERIFY.
-  (If you want QE to run throwaway experiments pre-plan, that needs a sandbox carve-out.)
-- **Caveat:** read-vs-mutate by grep is imperfect (`curl` side effects, `$(...)`, write-y
-  scripts). It **fails safe** — an unclassifiable command is treated as a mutation and
-  blocked in EXPLORE (annoying at worst, never dangerous). Far smaller blast radius than a
-  miscounted budget.
-
-### Reconciliation gate (forces the whole plan to be RUN)
-Writing a plan isn't enough — QE must *run* all of it, or "planned 10 cases" quietly
-becomes "ran the floor" (the original failure in a new place). So **every `Sn` must carry
-a recorded result before QE can declare done** — `Sn | … | PASS/FAIL/SKIP+reason`. A
-closing check (shape-checkable: no `Sn` without a verdict) flags any planned-but-unrun
-case. This is the "and be run" half of the gate.
-
-**Freeze the plan at transition (QE's catch).** Otherwise QE can *shrink* `SCENARIOS.md`
-after entering VERIFY — run four easy cases, trim the plan to those four, reconcile
-"green." At EXPLORE→VERIFY the hook snapshots the plan into its **own state dir** (not
-`qa/`, which QE can edit) and reconciles the final report against that **frozen** copy.
-Adding cases later is encouraged; the freeze only stops **shrinking** below what was
-planned. State is also **recomputed from artifacts every call, never latched**, so
-write-then-delete a plan just drops back to EXPLORE (reads only).
-
-**Threat model (honest):** this defends against the realistic failure — an agent skipping
-or stopping-short under *momentum*. A *malicious* agent running with `--skip-permissions`
-can defeat almost any self-hosted gate (e.g. `rm` the hook's state dir). That's out of
-scope; the hardening here puts the bar well past accidental/lazy skipping, which is the
-actual problem. The residual lazy attack — write a junk-but-well-formed plan and leave it —
-is caught by the shape check + reconciliation-against-frozen + the human read, not by any
-counter.
-
-## `team-guard` qe-case logic (sketch — to harden with QE)
 ```sh
-# Only fires when the role-state stamp says this workspace is a QE (else allow all).
-echo "$CMD" | grep -qE '^herdr agent (prompt|read) ' && exit 0   # alignment messaging: always
-SC="$QA/SCENARIOS.md"
-if plan_valid "$SC"; then exit 0; fi                             # VERIFY: mutations allowed
+# Fires only for a QE workspace (role-state). See "Silent-soft defenses" for fail-closed.
+echo "$CMD" | grep -qE '^herdr agent (prompt|read) ' && exit 0   # alignment messaging
+plan_valid_and_frozen "$QA/SCENARIOS.md" && exit 0               # VERIFY: mutations allowed
 is_read_only "$CMD" && exit 0                                    # EXPLORE: reads allowed
-block "no mutations before a plan — write qa/SCENARIOS.md (reads are fine meanwhile)"
-
-# is_read_only: allowlist (ls, cat, grep, find, wc, git log/status/diff/show,
-#   herdr *(list|get)); anything unclassifiable => treated as a mutation (fails safe).
-# plan_valid: file exists; handed floor + all hunt-category headers; >= floor+3 scenario
-#   lines (^S[0-9]+ *\|). Shape+count only — NOT quality (role + human read).
-# On first valid plan: snapshot SCENARIOS.md into the hook's own state dir (frozen);
-#   the closing reconciliation compares the final report to that frozen copy.
+block "no mutations before a plan — write qa/SCENARIOS.md (reads are fine)"
 ```
 
-## `qa/SCENARIOS.md` format
-Fixed shape so the gate can check it and the report can cite ids:
-```
-## handed              (dev/PM expected situations + expected results — carried in; the floor)
-S1 | setup | action | expected | <result: PASS/FAIL/SKIP+reason, filled at run>
-## added-positive      (QE: valid paths the dev didn't enumerate)
-S2 | ... | ... | ... | <result>
-## negatives / bad inputs
-## corners / boundaries
-## partial / dirty state
-## concurrency
-## residue / teardown
-## looks-right-but-isnt
-```
-- `handed` = the dev's expected situations with results, carried in verbatim — the floor.
-- The other categories are **QE's added cases** (positive, negative, corner) — the hunt
-  above the floor. **All QE cases are black-box: through the interface, never reading source.**
-- **Divergence rule:** ≥3 added cases the handoff never stated. Mechanical minimum count;
-  quality stays role- and human-checked.
-- **Reconciliation:** every `Sn` (handed *and* added) carries a result; no silent drop.
-- **[QE-OPEN]** final category list + minimum count.
+## 4 · Reconciliation — closing gate
+- **Every `Sn` in the FROZEN plan carries a result** (PASS/FAIL/WARN/SKIP+reason); **no
+  silent drop.** The report is reconciled against the **frozen snapshot, not the live file**
+  — so QE can't shrink the plan post-hoc to pass. Adding cases later is encouraged; only
+  shrinking below the frozen set is caught.
 
-## Wiring (the spawn-path change — gets a live smoke)
-1. **Stamp role-state at spawn.** `roster.ensure_team`'s member loop already holds
-   `(role, workspace-id)` — write `~/.local/state/agent-team/roles/<ws> = role`; delete in
-   `remove_team`. Cheap.
-2. **Register the hook, scoped to members.** Preferred: `claude --settings <file>` per
-   member in `agent_start` (confirm the flag). Fallback: repo `.claude/settings.json` —
-   safe because `team-guard` no-ops with no role stamp, but it also loads in Eric's in-repo
-   sessions, so scoped is preferred.
-3. **Staged:** only the qe scenarios rule is active; other `team-guard` rules stay off.
+## 5 · Severity → consequence
+- **P0** blocks merge / hard-stop / escalate · **P1** blocks ship · **P2** tracked,
+  non-blocking · **P3** logged.
+- The **highest-severity FAIL sets the gate.** Severity = **consequence** (not who authored
+  the case), **assigned at plan time and frozen** with the plan.
+- **[D]** 4 levels (P0–P3) vs 3.
 
-## What this guarantees — and doesn't
-- **Guaranteed:** a QE cannot run verification without first producing a shaped plan
-  (entry gate), and cannot declare done with planned-but-unrun cases (reconciliation gate).
-  Both failures — "skipped planning" and "stopped at the floor" — become structural.
-- **Not guaranteed:** that the plan is *good*. A shaped-but-shallow plan still passes the
-  shape check. Raised (not guaranteed) by: the solid handed floor, QE's added-case
-  requirement, the sharpened oracle bar, and reconciliation. Final catch is a human read.
-- **Dependency:** the gate is only real if stamp + registration fire. Silent failure →
-  soft without noticing → must be proven (below).
+## 6 · Can't gate quality → completeness review (required)
+A hook forces a plan to *exist* and be *run*; it cannot force *good, adversarial* scenarios
+(a shaped-but-shallow plan passes the shape check). So **before VERIFY, a human or a second
+agent reviews `SCENARIOS.md` for completeness** — does it actually hunt, is the mandatory
+failure-modes box real. This is the quality layer the machine can't supply.
+- **[D]** who runs it (Eric, or a second agent).
+
+## 7 · Silent-soft defenses (the gate failing to fire, undetected)
+- **Skip-perms canary (prerequisite):** team members run `--dangerously-skip-permissions`;
+  **test FIRST that PreToolUse hooks even fire under it.** If they don't, this whole approach
+  needs rethinking (don't skip-perms the QE, or enforce elsewhere). Gating risk #1.
+- **Fail closed, not open:** absent role-state on a **known team workspace** (cwd in a team
+  worktree / team label) → **block + alarm**, not default-allow. A genuinely non-team
+  workspace still allows (so Eric's own sessions are untouched).
+- **Robust plan-path resolution** for `qa/SCENARIOS.md` (don't silently miss it).
+- **Format check can't false-pass on malformed** — e.g. must not match category headers
+  that appear inside fenced code blocks.
+- **Liveness canary in the live smoke, per deploy** — prove the gate blocks/allows for real.
+
+## 8 · Anti-gaming (recap)
+- **Frozen plan** → can't shrink post-hoc to pass reconciliation.
+- **State not latched** → can't flip-to-VERIFY then delete the plan.
+- **Oracle independent of the SUT** → can't pass on the system's own say-so.
+- **Severity frozen** → can't downgrade a failure after the fact.
+- Count / divergence rules are **honor-dressed** — backstopped only by reconciliation +
+  the completeness review, not pretended to be machine-proof.
+
+**Threat model (honest):** defends against *momentum* (skipping/stopping-short), not a
+*malicious* agent with skip-perms (which could `rm` the hook's state dir — out of scope).
+
+## Wiring (spawn-path change — gets a live smoke)
+1. **Stamp role-state at spawn** — `roster.ensure_team` writes `~/.local/state/agent-team/
+   roles/<ws> = role`; `remove_team` deletes it. Cheap.
+2. **Register the hook, scoped to members** — `claude --settings <file>` per member
+   (confirm the flag); fallback repo `.claude/settings.json` (relies on fail-closed above).
+3. **Staged** — QE scenarios rule only; other `team-guard` rules stay off.
 
 ## Verification plan
-- Unit: pure parts — `plan_valid` shape/count; state derivation from disk.
-- Acceptance (real herdr, no agents): role-state stamped at spawn; removed on teardown.
-- **Live smoke (required — spawn-path change):** spawn a team; QE **blocked** with no
-  plan, **allowed** after a valid plan, a mutation in EXPLORE is blocked, reconciliation flags
-  an unrun `Sn`.
-- **QE self-adversarial:** QE attacks its own gate (the bypasses it listed); a working
-  bypass is a bug to fix before merge.
+- Unit: `plan_valid`, `is_read_only`, state derivation, reconciliation diff.
+- Acceptance (real herdr, no agents): role-state stamped at spawn, removed on teardown.
+- **Live smoke (required):** skip-perms **canary** (hook fires); QE blocked on a mutation
+  with no plan, allowed after a valid frozen plan; fail-closed on a stamp-missing team
+  workspace; reconciliation flags an unrun `Sn`.
+- **QE self-adversarial:** QE attacks its own gate (the bypasses it listed).
 
 ## Implementation plan (after review)
-1. `plan_valid` + `is_read_only` (mutation gate) + plan-freeze + reconciliation check in `bin/team-guard` (qe case), staged on.
+1. `plan_valid_and_frozen` + `is_read_only` + plan-freeze + reconciliation + fail-closed in
+   `bin/team-guard` (qe case), staged on.
 2. Role-state stamp in `roster`/`startup`; cleanup in `remove_team`.
-3. Hook registration scoped to members (confirm `--settings`).
-4. `qa/SCENARIOS.md` template (handed floor + added categories + result column) + `roles/qe.md` wording.
-5. **Rewrite the dev→QE handoff contract in the role files:**
-   - `roles/developer.md` + `roles/pm.md` ("what you give QE"): interface + **expected
-     situations WITH expected results** (the floor) + risk surface + **sharpened oracle**
-     (specific / independent of SUT self-report / non-destructive-or-residue-swept /
-     discriminating; hazard-flag combination + timing) + safe env. Flag any claim without
-     such an oracle as a spec defect.
-   - `roles/qe.md`: the handed list is the **floor, not the scope** — carry it in, **add**
-     the cases the dev missed — **positive (unlisted valid paths), negative, and corner**
-     (bad inputs, partial/dirty, concurrency, residue) — all tested **black-box, through
-     the interface, never reading source** (the standing method). The **union is the
-     plan**; execute all of it; **reconcile every `Sn`**. `[BLOCKED]: no agreement` if no
-     expected-situations-with-results; `[BLOCKED]: weak/absent oracle` (spec defect) rather
-     than guessing. (No re-deriving the dev's cases; no diff.)
-6. Tests (unit + acceptance), then live smoke + QE self-adversarial pass.
-7. Changelog + fold both decisions (gate + handoff) into `docs/teams-spec.md`.
+3. Hook registration scoped to members (confirm `--settings`); **skip-perms canary first.**
+4. Canonical `SCENARIOS.md` template (columns + categories + mandatory box) + `roles/qe.md` wording.
+5. Rewrite the dev→QE handoff in `roles/developer.md` + `roles/pm.md` (the six handoff items;
+   examples WITH results as floor-not-scope; sharpened oracle; flag unobservable claims).
+6. Tests (unit + acceptance), live smoke + canary, QE self-adversarial pass, completeness-review step.
+7. Changelog + fold into `docs/teams-spec.md`.
 
 ## Open decisions for Eric
-- **D1** Adopt the **mutation gate** (reads free, zero mutations until a plan) in place of
-  a command budget (QE's red-team killed the counter)? Consequence: pre-plan exploration is
-  read-only — inspect, not run. Fine, or do you want a sandbox carve-out so QE can run
-  throwaway experiments before planning?
-- **D2** Confirm staging (scenarios gate only first) vs. all of `team-guard` on now.
-- **D3** Final category list + minimum scenario count.
-- **D4** Scope: teams only now, or also the deferred standing/pool QE?
-- **D5** Adopt the handoff redesign — dev hands **expected situations with results** (the
-  floor), QE **adds** the missed cases (union = plan), the sharpened oracle bar, and the
-  reconciliation gate. Rewrites the dev→QE contract in `developer.md`/`pm.md`/`qe.md`.
+- **D1** Activate the dormant hook infra now (stamp role-state at spawn + register hook),
+  **staged to this gate only?**
+- **D2** Confirm the **read/mutate split** over a command counter.
+- **D3** Severity: **3 vs 4 levels** (P0–P3 proposed).
+- **D4** **Who runs the completeness review** (Eric / second agent).
+- **D5** Final category list; scope (teams only, or also the deferred standing QE).
 
-## Appendix — a worked handoff (what I'd send QE for the team-layout feature)
-This is the shape of the dev→QE handoff under the new contract. Note it is *not* an
-E1–E4 pass/fail script; it's floor + the material QE needs to hunt above it.
+## Appendix — a worked handoff (team-layout feature)
+Not a pass/fail script; floor + what QE needs to hunt above it.
 
-> **Feature:** one git worktree per team member (each its own herdr line).
+> **Interface.** From `/Users/eric/projects/agent-team`: `team-dev-qe [tier] [--name <id>]`
+> creates a dev+qe team; `team-ls`; `team-rm <teamkey>`. teamkey = `dq` / `dq-<id>`.
 >
-> **Interface.** From the repo root `/Users/eric/projects/agent-team`:
-> `team-dev-qe [opus|sonnet|haiku] [--name <id>]` creates a dev+qe team;
-> `team-ls` lists; `team-rm <teamkey>` tears down. teamkey = `dq` / `dq-<id>`.
->
-> **Expected situations + results (the floor — ALL I know; replay these, don't stop here):**
+> **Expected situations + results (floor — ALL I know):**
 > - `team-dev-qe --name foo` → 3 linked worktrees `worktrees/dq-foo{,-qe,-review}` on
->   branches `ag/dq-foo{,-qe,-review}`, 3 workspaces `AG_dq-foo{,_qe,_review}`, one agent
->   each; the QE agent's cwd ends in `/qa`.
-> - commit in the dev worktree → the reviewer worktree sees it via git, no push; an
->   uncommitted change does not.
-> - run it again, same name → no-op, still exactly those 3.
-> - `team-rm dq-foo` → all 3 worktrees, workspaces, and branches gone.
+>   `ag/dq-foo{,-qe,-review}`, 3 lines `AG_dq-foo{,_qe,_review}`, one agent each; QE cwd ends `/qa`.
+> - commit in the dev worktree → reviewer worktree sees it via git, no push; uncommitted does not.
+> - run again, same name → no-op, still those 3.
+> - `team-rm dq-foo` → all 3 worktrees, lines, and branches gone.
 >
-> *(That's the full known set — the same four as last time's E1–E4, handed now as the
-> floor, not the scope. Hand every known situation; more floor is better, never fewer.)*
->
-> **Risk surface (aim your hunt, not how it's built):** mutates shared git state
-> (worktrees + branches); depends on herdr spawn timing; lives in the 2-letter prefix
-> namespace (repos can collide); teardown must leave **zero** residue (branches lingered
-> in a past bug).
->
-> **Oracle per claim (specific, independent, non-destructive/swept, discriminating):**
-> - worktree-per-member → `git -C <repo> worktree list` (NOT the command's stdout) shows 3
->   linked worktrees at the exact paths+branches (discriminates count *and* labels).
-> - isolation → commit in the dev worktree; `git -C <review-wt> log <devbranch>` shows it,
->   uncommitted does not. *(HAZARD: combination oracle — needs commit ∘ cross-read.)*
-> - zero residue → sweep `git worktree list` + `git branch --list 'ag/dq-foo*'` +
->   `ls worktrees/` (non-destructive residue sweep).
-> - QE cwd → the `cwd` field in `herdr agent list` (independent of any SUT print).
-> *(HAZARD: spawn readiness is a timing window.)*
->
-> **Safe env + clearance:** use a throwaway `--name`; a scratch repo in `/tmp` is fine for
-> destructive cases; you're cleared to spawn/tear down teams; bash + git + `herdr` suffice.
->
-> **Not given:** the implementation, and no exhaustive pass/fail list framed as the scope.
+> **Invariants.** git status stays clean; agent names globally unique; teardown leaves zero residue.
+> **Risk surface.** mutates shared git state; spawn timing; prefix namespace; past bug = lingering branches.
+> **Oracle per claim.** worktrees → `git -C <repo> worktree list` (not stdout), discriminates count+paths;
+> isolation → `git -C <review-wt> log <devbranch>` *(HAZARD: combination)*; residue → sweep worktree-list +
+> `git branch --list 'ag/dq-foo*'` + `ls worktrees/`; QE cwd → `herdr agent list` cwd field; spawn readiness
+> *(HAZARD: timing)*.
+> **Safe env.** throwaway `--name`; scratch repo in `/tmp` for destructive cases; bash+git+herdr suffice.
+> **Not given:** the implementation, or these framed as the scope.
 
-QE carries those three floor situations in, then **adds** (black-box): name collision with
-a live team, a `--name` with a slash, partial teardown (one member worktree removed by
-hand), two teams racing on the same name, a repo sharing the prefix, etc. — the union is
-the plan.
+QE carries the floor in, then **adds** (black-box): name collision with a live team, a
+`--name` with a slash, partial teardown (one member worktree removed by hand), two teams
+racing the same name, a prefix-colliding repo, … — union = the plan.
 
 ## Confidence
-- Enforces explore → plan → verify order, and plan-is-fully-run: **high** (artifact-grounded).
+- Enforces plan-exists + plan-fully-run, meters state-change: **high** (artifact-grounded).
 - Prevents the exact failures (skipped planning; stopped at the floor): **high.**
-- Raises plan quality: **moderate–good** — solid handed floor + required added cases +
-  sharpened oracle + reconciliation are real lifts; still not a guarantee, human read final.
-- Wiring lands without spawn-path regressions: **medium** until the live smoke — the
-  historically bug-prone seam.
+- Raises plan quality: **moderate–good** — solid floor + required adds + sharpened oracle +
+  reconciliation + completeness review; the review is the real quality layer, not the hook.
+- Wiring lands without regressions: **medium** until the live smoke — and gated on the
+  **skip-perms canary** (if hooks don't fire under skip-perms, rethink before building).
