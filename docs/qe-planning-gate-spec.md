@@ -41,8 +41,10 @@ cases, no diff. QE's finding: the handoff is the bigger lever. Both ship togethe
 - **Oracle per claim** — a *specific* observation that is: **independent of the SUT's own
   output** (not the command's stdout); **non-destructive, or paired with a residue sweep**;
   **discriminating** (separates right from wrong, not merely "present"). **Hazards flagged:**
-  combination-only and timing-window observables. **No external observable → the dev flags a
-  spec defect up front.**
+  combination-only and timing-window observables. **Hazard-only action (QE's catch):** if a
+  behavior's *only* oracle is hazardous (destructive / combination / timing), the dev must
+  supply a safe or independent alternative; absent that it defaults to **WARN** (not a silent
+  PASS). **No external observable at all → the dev flags a spec defect up front.**
 - **Safe env + black-box tools** — sandbox + clearance for the dangerous cases
   (concurrency, partial teardown, collision with a live team) and any tool bash can't reach.
 - **Not given:** the implementation; the situations framed as the complete scope.
@@ -57,6 +59,8 @@ cases, no diff. QE's finding: the handoff is the bigger lever. Both ship togethe
   allowed) **plus one mandatory, non-N/A box: "feature-specific failure modes."** Each row:
   `Sn | action | expected observable | oracle | severity`. **Results are NOT on the Sn
   line** (the plan is frozen) — they go in a separate **RESULTS block** (below).
+- **Re-verify lifecycle (after a fix):** re-run the **same frozen plan as a regression**,
+  **plus** new `Sn` for the fix (which re-freeze and re-review). Don't start a blank plan.
 
 ### `qa/SCENARIOS.md` format
 ```
@@ -84,11 +88,14 @@ State is **recomputed from artifacts every call, never latched.**
 
 | State | Detected by | Allowed | Blocked |
 |---|---|---|---|
-| **EXPLORE** | no valid *frozen* plan | **reads** (allowlist) + alignment messaging | **any mutation** |
-| **VERIFY** | valid plan exists (and frozen) | everything — run the plan | — |
+| **EXPLORE** | no valid plan | **reads** (allowlist) + alignment messaging | **any mutation** |
+| **FROZEN-AWAITING-REVIEW** | plan shape-valid + frozen, no review token yet | reads + messaging | **any mutation** |
+| **VERIFY** | frozen plan **and** matching review token | everything — run the plan | — |
 
-- **Transition** = `SCENARIOS.md` exists + passes shape → the hook **freezes** the plan
-  (snapshot/hash into its **own state dir, outside `qa/`**).
+- **Transition is two steps, so the review can't be skipped:**
+  1. `SCENARIOS.md` becomes shape-valid → the hook **freezes** it (snapshot/hash into its
+     **own state dir, outside `qa/`**). Mutations still blocked (awaiting review).
+  2. The reviewer's **approval token** (matching the frozen hash) appears → VERIFY unlocks.
 - **Read/mutate gate** (replaces the scrapped budget — it meters *state change*, the real
   danger, not command count): EXPLORE allows an allowlist of read-only commands (`ls`,
   `cat`, `grep`, `find`, `git log/status/diff/show`, `herdr … list/get`); anything
@@ -98,9 +105,9 @@ State is **recomputed from artifacts every call, never latched.**
 ```sh
 # Fires only for a QE workspace (role-state). See "Silent-soft defenses" for fail-closed.
 echo "$CMD" | grep -qE '^herdr agent (prompt|read) ' && exit 0   # alignment messaging
-plan_valid_and_frozen "$QA/SCENARIOS.md" && exit 0               # VERIFY: mutations allowed
-is_read_only "$CMD" && exit 0                                    # EXPLORE: reads allowed
-block "no mutations before a plan — write qa/SCENARIOS.md (reads are fine)"
+frozen_plan_ok && review_token_ok && exit 0                      # VERIFY: mutations allowed
+is_read_only "$CMD" && exit 0                                    # EXPLORE / awaiting review: reads
+block "no mutations until the plan is frozen AND the completeness review is signed off"
 ```
 
 ## 4 · Reconciliation — closing gate
@@ -114,6 +121,13 @@ file): QE can't shrink the plan to pass, and **severity is read from the frozen 
 can't be downgraded post-hoc. Adding new cases later is encouraged; only shrinking below the
 frozen set is caught.
 
+**SKIP is not a free pass (QE's catch).** "Every `Sn` carries a result" is hollow if `SKIP`
+is self-granted — a QE could mark all added cases `SKIP(ran out of time)` and pass having
+tested only the floor (stopping-at-the-floor with paperwork). So: a **P0/P1 `Sn` cannot be
+`SKIP`'d** without an **approval token** (reviewer/Eric, written outside `qa/`, bound to the
+frozen hash); an unapproved P0/P1 `SKIP` reconciles as **FAIL**. P2/P3 may `SKIP` with a
+logged reason. SKIP is an approved exception, never a self-serve checkbox.
+
 ## 5 · Severity → consequence
 - **P0** blocks merge / hard-stop / escalate · **P1** blocks ship · **P2** tracked,
   non-blocking · **P3** logged.
@@ -121,17 +135,30 @@ frozen set is caught.
   the case), **assigned at plan time and frozen** with the plan.
 - **[D]** 4 levels (P0–P3) vs 3.
 
-## 6 · Can't gate quality → completeness review (required)
+## 6 · Can't gate quality → completeness review (required, token-gated)
 A hook forces a plan to *exist* and be *run*; it cannot force *good, adversarial* scenarios
-(a shaped-but-shallow plan passes the shape check). So **before VERIFY, a human or a second
-agent reviews `SCENARIOS.md` for completeness** — does it actually hunt, is the mandatory
-failure-modes box real. This is the quality layer the machine can't supply.
-- **[D]** who runs it (Eric, or a second agent).
+(a shaped-but-shallow plan passes the shape check). So **before VERIFY a reviewer (human or
+second agent) reviews `SCENARIOS.md`**: does it actually hunt, is the mandatory failure-modes
+box real, **and are the severities sane** — an easy-pass QE rates everything P3, so the
+reviewer sanity-checks severity, not just coverage.
+- **Mechanism, not honor system (QE's catch):** the reviewer writes a machine-readable
+  **approval token outside `qa/`** (reviewer-controlled / hook state dir), bound to the
+  frozen plan hash; it is **part of the EXPLORE→VERIFY transition condition** (§3). If the
+  QE can write the token, it forges its own sign-off — so QE must be **unable** to write it.
+- **[D] Integrity dependency:** that requires either the `qe` **write-boundary** rule (no
+  writes outside `qa/`) active, or a reviewer-only channel — so staging "scenarios rule
+  only" may need the write-boundary rule on too. For Eric.
+- **[D]** who reviews (Eric / a second agent).
 
 ## 7 · Silent-soft defenses (the gate failing to fire, undetected)
-- **Skip-perms canary (prerequisite):** team members run `--dangerously-skip-permissions`;
-  **test FIRST that PreToolUse hooks even fire under it.** If they don't, this whole approach
-  needs rethinking (don't skip-perms the QE, or enforce elsewhere). Gating risk #1.
+- **Skip-perms behavior — POC-VERIFIED 2026-12-20 (gating risk #1 retired).** A minimal
+  PreToolUse hook was run against headless `claude --dangerously-skip-permissions`: it both
+  **fired** (stdin showed `"permission_mode":"bypassPermissions"`) **and blocked** a tool
+  call (`exit 2` → the model reported *"The command was blocked by a PreToolUse hook"*). So
+  the enforcement model holds under skip-perms. Keep a **liveness canary per deploy** (below)
+  so a future Claude change can't silently break it. *Plan B if it ever regresses:* run the
+  QE **without** skip-perms behind a pre-approved read allowlist (hook still gates mutations)
+  — documented so a failed canary never leaves us planless.
 - **Fail closed, not open:** absent role-state on a **known team workspace** (cwd in a team
   worktree / team label) → **block + alarm**, not default-allow. A genuinely non-team
   workspace still allows (so Eric's own sessions are untouched).
@@ -183,12 +210,16 @@ failure-modes box real. This is the quality layer the machine can't supply.
 7. Changelog + fold into `docs/teams-spec.md`.
 
 ## Open decisions for Eric
+- **D0** Gating risk #1 (hooks under skip-perms) is **retired by POC** — no decision, just noted.
 - **D1** Activate the dormant hook infra now (stamp role-state at spawn + register hook),
   **staged to this gate only?**
 - **D2** Confirm the **read/mutate split** over a command counter.
 - **D3** Severity: **3 vs 4 levels** (P0–P3 proposed).
 - **D4** **Who runs the completeness review** (Eric / second agent).
 - **D5** Final category list; scope (teams only, or also the deferred standing QE).
+- **D6** The review-token integrity dependency (§6): does staging include the `qe`
+  **write-boundary** rule (needed so QE can't forge its own sign-off), or only the
+  scenarios rule?
 
 ## Appendix — a worked handoff (team-layout feature)
 Not a pass/fail script; floor + what QE needs to hunt above it.
@@ -216,10 +247,28 @@ QE carries the floor in, then **adds** (black-box): name collision with a live t
 `--name` with a slash, partial teardown (one member worktree removed by hand), two teams
 racing the same name, a prefix-colliding repo, … — union = the plan.
 
+## Appendix B — `roles/qe.md` text (QE-authored; apply at BUILD, not now)
+Staged here so spec + template + role agree on paper. **Not** yet written into the live
+`roles/qe.md` — it describes a gate that doesn't exist, so applying it now would mislead a
+spawned QE. Applied in implementation step 5.
+
+> ## The plan file and the gate
+> Your plan is `qa/SCENARIOS.md`, in two parts that never mix:
+> - **`Sn` DEFINITIONS**, one per line: `id | action | expected observable | oracle | severity`.
+>   When the plan first becomes well-formed the gate snapshots these lines OUTSIDE `qa/`; that
+>   snapshot is authoritative. Severity is set here once and read only from the snapshot
+>   thereafter — you cannot downgrade it later.
+> - **RESULTS block**, filled during VERIFY: `id | PASS|FAIL|WARN|SKIP(reason) | evidence`.
+>   Results never touch definition lines and never restate severity.
+> At the end the gate reconciles your RESULTS `Sn`-set against the FROZEN `Sn`-set: every
+> frozen `Sn` must have a result (no silent drop); none added/removed after freeze (no shrink).
+> Verdict = highest-severity FAIL, read from the frozen copy.
+
 ## Confidence
 - Enforces plan-exists + plan-fully-run, meters state-change: **high** (artifact-grounded).
 - Prevents the exact failures (skipped planning; stopped at the floor): **high.**
 - Raises plan quality: **moderate–good** — solid floor + required adds + sharpened oracle +
   reconciliation + completeness review; the review is the real quality layer, not the hook.
-- Wiring lands without regressions: **medium** until the live smoke — and gated on the
-  **skip-perms canary** (if hooks don't fire under skip-perms, rethink before building).
+- Wiring lands without regressions: **medium** until the live smoke. The biggest unknown —
+  do hooks fire/block under skip-perms — is now **POC-verified yes**, so the approach is
+  sound; remaining risk is the spawn-path seam (stamp + registration), historically bug-prone.
