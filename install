@@ -17,7 +17,7 @@ ROOT="$(cd -P "$(dirname "$_src")" && pwd)"
 
 VENV="$ROOT/.venv"
 TARGET="${BIN_DIR:-$HOME/.local/bin}"
-CMDS=(team-up team-task team-worker team-watch team-pool team-dev-qe team-pm-dev-qe)
+CMDS=(team-dev-qe team-pm-dev-qe team-ls team-rm team-up team-task team-worker team-watch team-pool)
 
 echo "Installing agent-team (Python) from $ROOT ..."
 [ -d "$VENV" ] || python3 -m venv "$VENV"
