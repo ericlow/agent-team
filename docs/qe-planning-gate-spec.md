@@ -77,19 +77,34 @@ call and allows/blocks accordingly.
 
 | State | Detected by | Allowed | Blocked |
 |---|---|---|---|
-| **EXPLORE** | no valid `qa/SCENARIOS.md` | teammate messaging (`herdr agent prompt/read`) always; up to **N** other commands (recon) | commands past N |
+| **EXPLORE** | no valid `qa/SCENARIOS.md` | **read-only** recon (ls, git log/status/diff, `herdr … list/get`, cat, grep) + alignment messaging | **any mutation** (create/remove/run/write/rm) |
 | **VERIFY** | valid `qa/SCENARIOS.md` exists | everything — run the plan, report by scenario id | — |
 
 - **Transition EXPLORE → VERIFY = writing a well-formed `SCENARIOS.md`.** Authoring needs
   **no Bash** (Read the contract, Write the plan), so the gate costs zero legitimate work.
 - **ALIGN** (pre-deploy: confirm testable, get the handoff) is the always-allowed messaging.
 
-### Exploration budget
-A counter the hook bumps on each gated command while in EXPLORE. At `> N` with no valid
-plan → block: "exploration budget spent — write `qa/SCENARIOS.md`." Messaging is exempt.
-- **[QE-OPEN]** N (proposed **15**); what counts (proposal: every Bash call except messaging).
-- **[QE-OPEN]** counter-reset attacks (write-then-delete a shell plan; per-turn reset;
-  burning the budget on no-ops). QE is red-teaming these; hardening lands here.
+### Mutation gate (replaces the per-command budget — QE's red-team)
+**Decision: scrap the budget; meter mutations, not commands.** A count is the wrong
+variable and a weak mechanism:
+- It only binds in EXPLORE, which QE leaves at will by writing a shape-passing plan — N
+  barely matters.
+- The counter must persist across fresh per-call hook processes (fragile under skip-perms),
+  and "a command" isn't a real unit (one bash call can loop over 100 ops).
+- A messaging exemption becomes verification-by-proxy (ask the dev to run commands).
+- Above all: the danger before planning is **state change**, not command count — ten reads
+  are harmless, one `team-rm` is catastrophic; a counter treats them equal.
+
+So **EXPLORE allows reads, zero mutations**; writing a valid `SCENARIOS.md` is the only
+thing that unlocks mutations (VERIFY). This gives Eric's "poke before planning" (read the
+deployed state + the contract freely) while metering the variable that matters.
+- **Consequence [D1 for Eric]:** pre-plan exploration is **read-only** — QE can *inspect*
+  the system, not *run* it, until a plan exists; all system-exercising happens in VERIFY.
+  (If you want QE to run throwaway experiments pre-plan, that needs a sandbox carve-out.)
+- **Caveat:** read-vs-mutate by grep is imperfect (`curl` side effects, `$(...)`, write-y
+  scripts). It **fails safe** — an unclassifiable command is treated as a mutation and
+  blocked in EXPLORE (annoying at worst, never dangerous). Far smaller blast radius than a
+  miscounted budget.
 
 ### Reconciliation gate (forces the whole plan to be RUN)
 Writing a plan isn't enough — QE must *run* all of it, or "planned 10 cases" quietly
@@ -98,17 +113,37 @@ a recorded result before QE can declare done** — `Sn | … | PASS/FAIL/SKIP+re
 closing check (shape-checkable: no `Sn` without a verdict) flags any planned-but-unrun
 case. This is the "and be run" half of the gate.
 
+**Freeze the plan at transition (QE's catch).** Otherwise QE can *shrink* `SCENARIOS.md`
+after entering VERIFY — run four easy cases, trim the plan to those four, reconcile
+"green." At EXPLORE→VERIFY the hook snapshots the plan into its **own state dir** (not
+`qa/`, which QE can edit) and reconciles the final report against that **frozen** copy.
+Adding cases later is encouraged; the freeze only stops **shrinking** below what was
+planned. State is also **recomputed from artifacts every call, never latched**, so
+write-then-delete a plan just drops back to EXPLORE (reads only).
+
+**Threat model (honest):** this defends against the realistic failure — an agent skipping
+or stopping-short under *momentum*. A *malicious* agent running with `--skip-permissions`
+can defeat almost any self-hosted gate (e.g. `rm` the hook's state dir). That's out of
+scope; the hardening here puts the bar well past accidental/lazy skipping, which is the
+actual problem. The residual lazy attack — write a junk-but-well-formed plan and leave it —
+is caught by the shape check + reconciliation-against-frozen + the human read, not by any
+counter.
+
 ## `team-guard` qe-case logic (sketch — to harden with QE)
 ```sh
 # Only fires when the role-state stamp says this workspace is a QE (else allow all).
-echo "$CMD" | grep -qE '^herdr agent (prompt|read) ' && exit 0     # messaging: always
+echo "$CMD" | grep -qE '^herdr agent (prompt|read) ' && exit 0   # alignment messaging: always
 SC="$QA/SCENARIOS.md"
-if plan_valid "$SC"; then exit 0; fi                               # VERIFY: allow all
-n=$(bump_counter); [ "$n" -le "$N" ] && exit 0                     # EXPLORE: bounded recon
-block "exploration budget ($N) spent — write qa/SCENARIOS.md before more commands"
+if plan_valid "$SC"; then exit 0; fi                             # VERIFY: mutations allowed
+is_read_only "$CMD" && exit 0                                    # EXPLORE: reads allowed
+block "no mutations before a plan — write qa/SCENARIOS.md (reads are fine meanwhile)"
 
-# plan_valid: file exists; the handed floor present; all hunt-category headers present;
-#   >= N scenario lines (^S[0-9]+ *\|) = floor + >=3 added. Shape+count only — NOT quality.
+# is_read_only: allowlist (ls, cat, grep, find, wc, git log/status/diff/show,
+#   herdr *(list|get)); anything unclassifiable => treated as a mutation (fails safe).
+# plan_valid: file exists; handed floor + all hunt-category headers; >= floor+3 scenario
+#   lines (^S[0-9]+ *\|). Shape+count only — NOT quality (role + human read).
+# On first valid plan: snapshot SCENARIOS.md into the hook's own state dir (frozen);
+#   the closing reconciliation compares the final report to that frozen copy.
 ```
 
 ## `qa/SCENARIOS.md` format
@@ -157,13 +192,13 @@ S2 | ... | ... | ... | <result>
 - Unit: pure parts — `plan_valid` shape/count; state derivation from disk.
 - Acceptance (real herdr, no agents): role-state stamped at spawn; removed on teardown.
 - **Live smoke (required — spawn-path change):** spawn a team; QE **blocked** with no
-  plan, **allowed** after a valid plan, budget stops runaway recon, reconciliation flags
+  plan, **allowed** after a valid plan, a mutation in EXPLORE is blocked, reconciliation flags
   an unrun `Sn`.
 - **QE self-adversarial:** QE attacks its own gate (the bypasses it listed); a working
   bypass is a bug to fix before merge.
 
 ## Implementation plan (after review)
-1. `plan_valid` + counter + reconciliation check in `bin/team-guard` (qe case), staged on.
+1. `plan_valid` + `is_read_only` (mutation gate) + plan-freeze + reconciliation check in `bin/team-guard` (qe case), staged on.
 2. Role-state stamp in `roster`/`startup`; cleanup in `remove_team`.
 3. Hook registration scoped to members (confirm `--settings`).
 4. `qa/SCENARIOS.md` template (handed floor + added categories + result column) + `roles/qe.md` wording.
@@ -184,13 +219,58 @@ S2 | ... | ... | ... | <result>
 7. Changelog + fold both decisions (gate + handoff) into `docs/teams-spec.md`.
 
 ## Open decisions for Eric
-- **D1** Budget N (proposed 15) — or a different stop mechanism than a count?
+- **D1** Adopt the **mutation gate** (reads free, zero mutations until a plan) in place of
+  a command budget (QE's red-team killed the counter)? Consequence: pre-plan exploration is
+  read-only — inspect, not run. Fine, or do you want a sandbox carve-out so QE can run
+  throwaway experiments before planning?
 - **D2** Confirm staging (scenarios gate only first) vs. all of `team-guard` on now.
 - **D3** Final category list + minimum scenario count.
 - **D4** Scope: teams only now, or also the deferred standing/pool QE?
 - **D5** Adopt the handoff redesign — dev hands **expected situations with results** (the
   floor), QE **adds** the missed cases (union = plan), the sharpened oracle bar, and the
   reconciliation gate. Rewrites the dev→QE contract in `developer.md`/`pm.md`/`qe.md`.
+
+## Appendix — a worked handoff (what I'd send QE for the team-layout feature)
+This is the shape of the dev→QE handoff under the new contract. Note it is *not* an
+E1–E4 pass/fail script; it's floor + the material QE needs to hunt above it.
+
+> **Feature:** one git worktree per team member (each its own herdr line).
+>
+> **Interface.** From the repo root `/Users/eric/projects/agent-team`:
+> `team-dev-qe [opus|sonnet|haiku] [--name <id>]` creates a dev+qe team;
+> `team-ls` lists; `team-rm <teamkey>` tears down. teamkey = `dq` / `dq-<id>`.
+>
+> **Expected situations + results (the floor — replay these, don't stop here):**
+> - `team-dev-qe --name foo` → 3 linked worktrees `worktrees/dq-foo{,-qe,-review}` on
+>   branches `ag/dq-foo{,-qe,-review}`, 3 workspaces `AG_dq-foo{,_qe,_review}`, one agent
+>   each; the QE agent's cwd ends in `/qa`.
+> - run it again, same name → no-op, still exactly those 3.
+> - `team-rm dq-foo` → all 3 worktrees, workspaces, and branches gone.
+>
+> **Risk surface (aim your hunt, not how it's built):** mutates shared git state
+> (worktrees + branches); depends on herdr spawn timing; lives in the 2-letter prefix
+> namespace (repos can collide); teardown must leave **zero** residue (branches lingered
+> in a past bug).
+>
+> **Oracle per claim (specific, independent, non-destructive/swept, discriminating):**
+> - worktree-per-member → `git -C <repo> worktree list` (NOT the command's stdout) shows 3
+>   linked worktrees at the exact paths+branches (discriminates count *and* labels).
+> - isolation → commit in the dev worktree; `git -C <review-wt> log <devbranch>` shows it,
+>   uncommitted does not. *(HAZARD: combination oracle — needs commit ∘ cross-read.)*
+> - zero residue → sweep `git worktree list` + `git branch --list 'ag/dq-foo*'` +
+>   `ls worktrees/` (non-destructive residue sweep).
+> - QE cwd → the `cwd` field in `herdr agent list` (independent of any SUT print).
+> *(HAZARD: spawn readiness is a timing window.)*
+>
+> **Safe env + clearance:** use a throwaway `--name`; a scratch repo in `/tmp` is fine for
+> destructive cases; you're cleared to spawn/tear down teams; bash + git + `herdr` suffice.
+>
+> **Not given:** the implementation, and no exhaustive pass/fail list framed as the scope.
+
+QE carries those three floor situations in, then **adds** (black-box): name collision with
+a live team, a `--name` with a slash, partial teardown (one member worktree removed by
+hand), two teams racing on the same name, a repo sharing the prefix, etc. — the union is
+the plan.
 
 ## Confidence
 - Enforces explore → plan → verify order, and plan-is-fully-run: **high** (artifact-grounded).
