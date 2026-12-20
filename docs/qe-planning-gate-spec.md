@@ -45,7 +45,10 @@ concrete and the "agreement" that QE's own `[BLOCKED]: no agreement` gate demand
 1. **Interface** — call shape, inputs, outputs. The edge of the black box.
 2. **Expected situations WITH expected results** — the known cases where input *and*
    observable are both understood, as concrete `input → expected observable`. This is the
-   floor QE carries into the plan, and the agreement. (Optionally: the properties that
+   floor QE carries into the plan, and the agreement. **Hand *all* of them — more floor is
+   better; withholding a known case loses the agreement and shrinks the floor.** The count
+   was never the problem (last time's four were a fine floor); framing them as the whole
+   *scope* was. (Optionally: the properties that
    must stay true — "git stays clean", "names unique", "zero residue" — as seeds for QE's
    added cases. Just inputs that help QE hunt; not something QE diffs or re-derives.)
 3. **Risk surface** — what the feature *touches* and what's fragile ("mutates shared git
@@ -240,12 +243,17 @@ E1–E4 pass/fail script; it's floor + the material QE needs to hunt above it.
 > `team-dev-qe [opus|sonnet|haiku] [--name <id>]` creates a dev+qe team;
 > `team-ls` lists; `team-rm <teamkey>` tears down. teamkey = `dq` / `dq-<id>`.
 >
-> **Expected situations + results (the floor — replay these, don't stop here):**
+> **Expected situations + results (the floor — ALL I know; replay these, don't stop here):**
 > - `team-dev-qe --name foo` → 3 linked worktrees `worktrees/dq-foo{,-qe,-review}` on
 >   branches `ag/dq-foo{,-qe,-review}`, 3 workspaces `AG_dq-foo{,_qe,_review}`, one agent
 >   each; the QE agent's cwd ends in `/qa`.
+> - commit in the dev worktree → the reviewer worktree sees it via git, no push; an
+>   uncommitted change does not.
 > - run it again, same name → no-op, still exactly those 3.
 > - `team-rm dq-foo` → all 3 worktrees, workspaces, and branches gone.
+>
+> *(That's the full known set — the same four as last time's E1–E4, handed now as the
+> floor, not the scope. Hand every known situation; more floor is better, never fewer.)*
 >
 > **Risk surface (aim your hunt, not how it's built):** mutates shared git state
 > (worktrees + branches); depends on herdr spawn timing; lives in the 2-letter prefix
