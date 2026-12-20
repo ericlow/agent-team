@@ -26,10 +26,16 @@ def _fill(text: str, repo: str, pfx: str) -> str:
                 .replace("{{PM}}", f"{lc}-pm").replace("{{TL}}", f"{lc}-tl"))
 
 
+def _common() -> str:
+    """Shared doctrine prepended to every role prompt (e.g. the communication
+    rule). The one place it propagates to every team member, in any target repo."""
+    return (ROLES_DIR / "_common.md").read_text()
+
+
 def render_role(role: str, repo: str, pfx: str) -> str:
-    """Fill a roles/<role>.md template and write it under .rendered/. Mirrors
-    hh_render_role. Returns the rendered path."""
-    src = (ROLES_DIR / f"{role}.md").read_text()
+    """Fill a roles/<role>.md template (prefixed with the shared doctrine) and
+    write it under .rendered/. Mirrors hh_render_role. Returns the rendered path."""
+    src = _common() + "\n\n" + (ROLES_DIR / f"{role}.md").read_text()
     RENDERED_DIR.mkdir(parents=True, exist_ok=True)
     out = RENDERED_DIR / f"{pfx}-{role}.md"
     out.write_text(_fill(src, repo, pfx))
@@ -47,7 +53,8 @@ def qa_setup(repo: str, pfx: str, qa_dir: str | None = None) -> str:
     qa.mkdir(parents=True, exist_ok=True)
     # {{REPO}} in qe.md is only the "you run in <REPO>/qa/" cwd line — fill it
     # with qa's real parent so it's literally true in either mode.
-    (qa / "CLAUDE.md").write_text(_fill((ROLES_DIR / "qe.md").read_text(), str(qa.parent), pfx))
+    (qa / "CLAUDE.md").write_text(
+        _fill(_common() + "\n\n" + (ROLES_DIR / "qe.md").read_text(), str(qa.parent), pfx))
     env = qa / ".env"
     src = Path(repo) / ".env"
     if not env.exists() and src.exists():
@@ -228,7 +235,7 @@ def _team_context(repo: str, pfx: str, mode: str, tk: str, branch: str,
 def render_member(role: str, repo: str, pfx: str, tk: str, ctx: str) -> str:
     """Render a member's role template + the team-context block to a per-team
     rendered file, returned for --append-system-prompt-file."""
-    src = _fill((ROLES_DIR / f"{_ROLE_TEMPLATE[role]}.md").read_text(), repo, pfx)
+    src = _fill(_common() + "\n\n" + (ROLES_DIR / f"{_ROLE_TEMPLATE[role]}.md").read_text(), repo, pfx)
     RENDERED_DIR.mkdir(parents=True, exist_ok=True)
     out = RENDERED_DIR / f"{pfx}-{tk}-{role}.md"
     out.write_text(src + ctx.replace("{ROLE}", role))
