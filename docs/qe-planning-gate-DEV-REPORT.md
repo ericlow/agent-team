@@ -10,12 +10,16 @@ do hooks fire under permission-bypass mode, in a real pane — is **proven yes**
 
 ## QE verification round-trip (`qa/REPORT-gate.md`)
 `ag-dq-qe` verified it black-box and found:
-- **1 BLOCKER (fixed):** the qa/ write-boundary was a `/qa/` substring match, so `/tmp/qa/evil`
-  and `<cwd>/qa/../bin/evil` were allowed — a QE could write outside its qa/ (incl. source via
-  `qa/..`). Fixed (`cb46de8`): the hook now canonicalizes the path and requires it inside the
-  QE's qa dir; regression tests added; QE is re-verifying.
+- **1 BLOCKER (fixed + re-verified PASS):** the qa/ write-boundary was a `/qa/` substring
+  match, so `/tmp/qa/evil` and `<cwd>/qa/../bin/evil` were allowed — a QE could write outside
+  its qa/ (incl. source via `qa/..`). Fixed (`cb46de8`): the hook canonicalizes the path and
+  requires it inside the QE's qa dir. QE re-verified **16/16**: both original escapes and new
+  ones (symlinked parent, symlink-target-outside, sibling `qa-evil`) blocked; legit under-qa
+  writes still pass (incl. symlinks resolving inside qa).
 - **1 WARN (known, deferred):** no "fail closed" — an unstamped workspace is allowed.
-- **PASS otherwise:** no no-plan command bypass found across 21 obfuscation attempts.
+- **PASS otherwise:** no no-plan command bypass across 21 obfuscation attempts; command gate intact.
+
+**QE verdict: PASS.**
 
 ## What it does
 A QE can't run or change anything until it has written a test plan
