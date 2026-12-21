@@ -80,10 +80,25 @@ case "$role" in
     #      (qa/SCENARIOS.md). Reading/inspecting the product is allowed before the plan.
     if is_edit "$tool"; then
       f="$(printf '%s' "$input" | jq -r '.tool_input.file_path // .tool_input.path // empty' 2>/dev/null || true)"
-      case "$f" in
-        ""|*/qa/*) ;;   # no path, or within qa/ — allowed (writing the plan/report)
-        *) deny "QE role: verify, don't edit source. You may only write under qa/." ;;
-      esac
+      if [ -n "$f" ]; then
+        # The QE's qa/ dir is its cwd. Canonicalize the target (resolve relative paths,
+        # .., and symlinks) and require it to be that dir or below. A substring match on
+        # "/qa/" was escapable (/tmp/qa/evil, <cwd>/qa/../bin/evil) — QE blocker 2026-12-21.
+        ecwd="$(printf '%s' "$input" | jq -r '.cwd // empty' 2>/dev/null || true)"
+        inside="$(python3 - "$f" "$ecwd" <<'PY' 2>/dev/null
+import os, sys
+f = sys.argv[1]
+cwd = sys.argv[2] if len(sys.argv) > 2 else ""
+if not cwd:
+    print("no"); raise SystemExit
+if not os.path.isabs(f):
+    f = os.path.join(cwd, f)
+f = os.path.realpath(f); cwd = os.path.realpath(cwd)
+print("yes" if f == cwd or f.startswith(cwd + os.sep) else "no")
+PY
+)"
+        [ "$inside" = "yes" ] || deny "QE role: you may only write under your qa/ directory ($ecwd). That path resolves outside it."
+      fi
     fi
     if [ "$tool" = "Bash" ]; then
       cmd="$(printf '%s' "$input" | jq -r '.tool_input.command // empty' 2>/dev/null || true)"

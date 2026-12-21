@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 
 GUARD = Path(__file__).resolve().parent.parent / "bin" / "team-guard"
-HAVE = bool(shutil.which("jq") and shutil.which("bash"))
+HAVE = bool(shutil.which("jq") and shutil.which("bash") and shutil.which("python3"))
 
 
 def _denied(role_dir, ws, payload) -> bool:
@@ -45,6 +45,10 @@ def test_qe_plan_gate(tmp_path):
     assert D(bash("herdr agent prompt ag-dq-dev hi")) is False  # message teammate -> allowed
     assert D(edit("/etc/passwd")) is True                   # edit source -> blocked
     assert D(edit(str(qa / "SCENARIOS.md"))) is False       # write under qa/ -> allowed
+    assert D(edit(str(qa / "reports" / "r.md"))) is False    # subdir of qa/ -> allowed
+    # write-boundary must canonicalize, not substring-match "/qa/" (QE blocker 2026-12-21)
+    assert D(edit("/tmp/qa/evil")) is True                   # a different /qa/ dir -> blocked
+    assert D(edit(str(qa / ".." / "bin" / "evil"))) is True  # qa/../ escape -> blocked
 
     # unfilled template (commented example rows) keeps the gate shut
     (qa / "SCENARIOS.md").write_text("# 1. P0 | example | example\n# must cover...\n")
