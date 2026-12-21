@@ -112,6 +112,13 @@ def test_team_create_idempotent_teardown(monkeypatch, tmp_path):
         assert os.path.isdir(os.path.join(repo, "worktrees", "dq-review"))
         # QE's qa/ lives in the QE worktree (its own folder, not the Dev's)
         assert os.path.isfile(os.path.join(repo, "worktrees", "dq-qe", "qa", "CLAUDE.md"))
+        # QE planning gate: the test-plan template is seeded, and ONLY the QE is stamped
+        assert os.path.isfile(os.path.join(repo, "worktrees", "dq-qe", "qa", "SCENARIOS.md"))
+        qe_ws = next(m["ws"] for m in res["members"] if m["role"] == "qe")
+        assert (roster._STATE_DIR / qe_ws).read_text() == "qe"
+        for m in res["members"]:
+            if m["role"] != "qe":                       # v1 is staged to the QE gate only
+                assert not (roster._STATE_DIR / m["ws"]).exists()
         # in-tree worktrees hidden via LOCAL exclude (not committed .gitignore)
         excl = os.path.join(repo, ".git", "info", "exclude")
         assert "worktrees/" in open(excl).read()
@@ -131,8 +138,9 @@ def test_team_create_idempotent_teardown(monkeypatch, tmp_path):
         assert res2["created"] is False
         assert sum(1 for x in herdr.workspaces() if x.get("label") == dev_label) == 1
 
-        # teardown removes every member worktree + line
+        # teardown removes every member worktree + line, and drops the QE's role stamp
         assert roster.remove_team(repo, pfx, "dq") == ["dev", "qe", "review"]
+        assert not (roster._STATE_DIR / qe_ws).exists()
         assert roster.teams(repo, pfx) == []
         assert not os.path.isdir(os.path.join(repo, "worktrees", "dq"))
         assert not os.path.isdir(os.path.join(repo, "worktrees", "dq-qe"))

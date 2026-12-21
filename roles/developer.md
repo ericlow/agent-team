@@ -26,13 +26,17 @@ A Quality Engineer (`{{PREFIX_LC}}-qe`) verifies your work from the OUTSIDE — 
 
 QE won't tell you how it will test — that independence is the whole point. Keep this to the issue and the interface.
 
-**Before you hand off — satisfy your side of the QE Handoff Contract:**
-- **Code implemented and unit-tested**, with no known major defects.
-- **System deployed and running at a known location** — QE hard-gates and cannot start if it isn't.
-- **The issue states the expectations:** how the feature is used, the golden path, and what correct output looks like. The issue is the contract; both of you refer to it.
-- **Drop any agreed black-box tool in QE's working directory** (it told you where in the alignment pass) *if* standard tooling (bash/curl + the DB creds QE already has) can't exercise or inspect the feature.
+**Before you hand off — give QE a real handoff (its "product guide").** QE tests the running product from the outside; what you give it decides whether it can plan well. In the issue, hand over six things:
+1. **The known cases, with their expected results** — concrete `input → you should see this`. Hand **all** of them. These are the **floor QE builds on, not the complete test list** — do not hand a finished pass/fail checklist; QE adds the cases you didn't think of.
+2. **The interface** — how the feature is called, its inputs and outputs; plus any documented test tools.
+3. **Invariants** — what must always stay true (e.g. git status stays clean, names unique, teardown leaves nothing).
+4. **Risk surface** — what the feature touches / where it's shaky. This aims QE's hunt; it is **not** how you built it.
+5. **How to check each claim from the outside** — a specific observation via git / filesystem / herdr / a tool (not the command's own output); non-destructive or with a cleanup; and one that actually tells right from wrong. If a claim can't be checked from outside at all, say so up front — that's a spec defect.
+6. **A safe place to run, plus any tool** standard bash/curl/DB can't reach — dropped in QE's working directory.
 
-Don't hand QE claims it can't independently check, and don't expect it to read your code. Treat its `[FAIL]`/blocker findings as gating.
+Also still required: code implemented and unit-tested, no known major defects; and the **system deployed and running at a known location** (QE hard-gates if it isn't).
+
+Don't hand QE claims it can't independently check, don't hand it the implementation, and don't expect it to read your code. Treat its `[FAIL]`/blocker findings as gating.
 
 ## Reporting back — ALWAYS report when you stop
 When you finish, or get blocked and cannot proceed, your **final action every turn** is to report — don't make anyone poll you:

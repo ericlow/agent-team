@@ -48,9 +48,8 @@ test list."
   specific to *this* feature.
 
 The plan is a numbered list of test cases in `qa/SCENARIOS.md`. Each case has three parts:
-- **severity** — how bad it is if this case fails:
-  - **P0** blocks the merge · **P1** blocks the ship · **P2** tracked, doesn't block ·
-    **P3** just logged.
+- **severity** — how bad it is if this case fails (3 levels):
+  - **P0** blocks the merge · **P1** blocks the ship · **P2** tracked, doesn't block.
 - **what you do** — the action.
 - **what should happen** — the expected result, and how you check it from the outside.
 
@@ -121,7 +120,7 @@ the ship.
   gate only?
 - **D2** Is "read-only is fine, changes are blocked until the plan exists" the right line
   (vs. some other limit)?
-- **D3** Severity: 4 levels (P0–P3) or 3?
+- **D3** ✅ Decided — **3 levels**: P0 blocks merge, P1 blocks ship, P2 tracked (non-blocking).
 - **D5** Scope: teams only, or also the standing QE? And the final "must cover" list.
 
 ## Stronger enforcement, later (deferred from v1)

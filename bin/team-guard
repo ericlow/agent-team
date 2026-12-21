@@ -11,7 +11,7 @@
 #   unknown   — not a team agent (no role file): always allowed.
 set -euo pipefail
 
-STATE_DIR="$HOME/.local/state/agent-team/roles"
+STATE_DIR="${AGENT_TEAM_ROLE_DIR:-$HOME/.local/state/agent-team/roles}"
 ws="${HERDR_WORKSPACE_ID:-}"
 [ -n "$ws" ] || exit 0                       # not inside herdr: allow
 role="$(cat "$STATE_DIR/$ws" 2>/dev/null || true)"
@@ -27,6 +27,36 @@ deny() {
 }
 
 is_edit() { case "$1" in Edit|Write|NotebookEdit|MultiEdit) return 0;; *) return 1;; esac; }
+
+# plan_valid <file> — true if the QE has written a real test plan: the file exists and
+# has >=3 numbered case rows "<n>. P<level> | ...". An unfilled template (comment lines)
+# has zero, so the gate stays closed until the QE writes real cases.
+plan_valid() {
+  local f="$1" n
+  [ -n "$f" ] && [ -f "$f" ] || return 1
+  n="$(grep -cE '^[[:space:]]*[0-9]+\.[[:space:]]+P[0-9][[:space:]]*\|' "$f" 2>/dev/null || true)"
+  [ "${n:-0}" -ge 3 ]
+}
+
+# is_read_only <command> — true only if the command clearly just reads/inspects. Fails
+# safe: anything with a redirect, subshell, or an unrecognized command is NOT read-only.
+is_read_only() {
+  local c="$1" first grp act
+  case "$c" in *'>'*|*'`'*|*'$('*|*';'*|*'&&'*|*'||'*|*'|'*) return 1;; esac  # no redirects/chains/subshells
+  first="$(printf '%s' "$c" | awk '{print $1}')"
+  case "$first" in
+    ls|cat|head|tail|wc|grep|rg|egrep|find|file|stat|pwd|echo|tree|which|env|printf|column|column) return 0;;
+    git)
+      grp="$(printf '%s' "$c" | awk '{print $2}')"
+      case "$grp" in log|status|diff|show|branch|worktree|rev-parse|ls-files|cat-file|config|remote) return 0;; *) return 1;; esac;;
+    herdr)
+      act="$(printf '%s' "$c" | awk '{print $3}')"; grp="$(printf '%s' "$c" | awk '{print $2}')"
+      case "$act" in list|get|read|current|layout|status|process-info|neighbor|edges) return 0;; esac
+      case "$grp" in status) return 0;; esac
+      return 1;;
+    *) return 1;;
+  esac
+}
 
 case "$role" in
   pm)
@@ -44,14 +74,34 @@ case "$role" in
       fi
     fi ;;
   qe)
-    # QE verifies from outside — it may write within qa/ (spec.md, reports, tools)
-    # but must not edit the application source.
+    # QE is black-box. Two rules:
+    #  (1) it may write only under qa/ (its reports, plan, tools) — never the source;
+    #  (2) it may not RUN or CHANGE anything until it has written its test plan
+    #      (qa/SCENARIOS.md). Reading/inspecting the product is allowed before the plan.
     if is_edit "$tool"; then
       f="$(printf '%s' "$input" | jq -r '.tool_input.file_path // .tool_input.path // empty' 2>/dev/null || true)"
       case "$f" in
-        ""|*/qa/*) ;;   # no path, or within qa/ — allowed
+        ""|*/qa/*) ;;   # no path, or within qa/ — allowed (writing the plan/report)
         *) deny "QE role: verify, don't edit source. You may only write under qa/." ;;
       esac
+    fi
+    if [ "$tool" = "Bash" ]; then
+      cmd="$(printf '%s' "$input" | jq -r '.tool_input.command // empty' 2>/dev/null || true)"
+      cwd="$(printf '%s' "$input" | jq -r '.cwd // empty' 2>/dev/null || true)"
+      plan=""; [ -n "$cwd" ] && plan="$cwd/SCENARIOS.md"
+      # messaging a teammate is always allowed (the alignment pass)
+      if printf '%s' "$cmd" | grep -qE '^[[:space:]]*herdr[[:space:]]+agent[[:space:]]+(prompt|read)[[:space:]]'; then
+        exit 0
+      fi
+      # plan written and valid -> everything unlocks
+      if plan_valid "$plan"; then
+        exit 0
+      fi
+      # no valid plan yet -> reading/inspecting the product is fine; running/changing is not
+      if is_read_only "$cmd"; then
+        exit 0
+      fi
+      deny "QE gate: write your test plan in qa/SCENARIOS.md (>=3 numbered cases) before you run or change anything. Reading/inspecting the product is fine; this command looks like it runs or changes something."
     fi ;;
 esac
 exit 0

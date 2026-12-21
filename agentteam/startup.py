@@ -64,14 +64,15 @@ def claude_trust(path: str) -> None:
 
 
 def start_worker(name: str, pane: str, model: str, *, role_file: str | None = None,
-                 skip_permissions: bool = True, attempts: int = 3,
-                 sleep: Callable[[float], None] = time.sleep) -> bool:
+                 settings_file: str | None = None, skip_permissions: bool = True,
+                 attempts: int = 3, sleep: Callable[[float], None] = time.sleep) -> bool:
     """Start a Claude agent in a pane, retrying. Returns True once a start
-    succeeds, False if every attempt fails."""
+    succeeds, False if every attempt fails. `settings_file` is passed through to
+    install the team-guard hook (QE)."""
     for i in range(attempts):
         try:
             herdr.agent_start(name, pane, model, role_file=role_file,
-                              skip_permissions=skip_permissions)
+                              settings_file=settings_file, skip_permissions=skip_permissions)
             return True
         except herdr.HerdrError:
             if i < attempts - 1:

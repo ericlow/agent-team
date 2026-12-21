@@ -7,6 +7,7 @@ them into the roster/worker operations the CLI exposes.
 
 from __future__ import annotations
 
+import json
 import subprocess
 from pathlib import Path
 
@@ -17,6 +18,39 @@ ROLES_DIR = _ROOT / "roles"
 RENDERED_DIR = _ROOT / ".rendered"
 
 _STANDING_STATES = {"idle", "working", "blocked", "done"}
+
+# --- QE planning gate wiring (see docs/qe-planning-gate-spec.md) -------------
+# team-guard is a PreToolUse hook that reads the agent's role from a state file
+# keyed by herdr workspace id. We stamp only the QE (v1 is staged to the QE gate),
+# and install the hook on the QE's Claude via a rendered --settings file.
+_STATE_DIR = Path.home() / ".local/state/agent-team/roles"
+
+
+def _stamp_role(ws: str, role: str) -> None:
+    """Record <ws> -> role so team-guard knows this workspace's role. Best-effort."""
+    try:
+        _STATE_DIR.mkdir(parents=True, exist_ok=True)
+        (_STATE_DIR / ws).write_text(role)
+    except OSError:
+        pass
+
+
+def _unstamp_role(ws: str) -> None:
+    try:
+        (_STATE_DIR / ws).unlink()
+    except OSError:
+        pass
+
+
+def _hook_settings_file() -> str:
+    """Render (once) a Claude settings file that installs team-guard as a PreToolUse
+    hook, and return its path. The hook no-ops unless the workspace is stamped."""
+    RENDERED_DIR.mkdir(parents=True, exist_ok=True)
+    out = RENDERED_DIR / "team-guard-settings.json"
+    guard = str(_ROOT / "bin" / "team-guard")
+    out.write_text(json.dumps(
+        {"hooks": {"PreToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": guard}]}]}}))
+    return str(out)
 
 
 def _fill(text: str, repo: str, pfx: str) -> str:
@@ -64,6 +98,12 @@ def qa_setup(repo: str, pfx: str, qa_dir: str | None = None) -> str:
             env.symlink_to(src.resolve())
         except OSError:
             pass
+    # Seed the test-plan template (the QE fills it; the gate stays closed until it
+    # has >=3 real numbered cases — the template's example rows are commented out).
+    tmpl = ROLES_DIR / "SCENARIOS.template.md"
+    dst = qa / "SCENARIOS.md"
+    if tmpl.exists() and not dst.exists():
+        dst.write_text(tmpl.read_text())
     return str(qa)
 
 
@@ -202,7 +242,9 @@ def ensure_qe(repo: str, pfx: str, qa_dir: str | None = None) -> bool:
         print(f"  ! could not resolve a pane for {label}")
         return False
     startup.claude_trust(qa)
-    if startup.start_worker(name, pane, naming.tier_model("opus"), skip_permissions=True):
+    _stamp_role(pane.split(":")[0], "qe")            # QE planning gate (standing QE too)
+    if startup.start_worker(name, pane, naming.tier_model("opus"),
+                            settings_file=_hook_settings_file(), skip_permissions=True):
         print(f"  started {name} (adversarial QE, Opus, rooted in qa/)")
         return True
     print(f"  ! {name} failed to start — inspect: herdr pane read {pane}")
@@ -298,10 +340,18 @@ def ensure_team(repo: str, pfx: str, mode: str, dev_tier: str,
         else:
             rolefile = render_member(role, repo, pfx, tk, ctx)
         startup.claude_trust(cwd)
-        ok = startup.start_worker(aname, pane, model, role_file=rolefile, skip_permissions=True)
+        # QE planning gate (v1, staged to QE only): stamp the QE's role and install
+        # the team-guard hook on its Claude. Other roles are left unstamped/unhooked.
+        settings = None
+        member_ws = pane.split(":")[0]
+        if role == "qe":
+            _stamp_role(member_ws, "qe")
+            settings = _hook_settings_file()
+        ok = startup.start_worker(aname, pane, model, role_file=rolefile,
+                                  settings_file=settings, skip_permissions=True)
         if role == "dev" and ok:
             startup.await_ready(aname, 120)
-        members.append({"role": role, "name": aname, "label": label,
+        members.append({"role": role, "name": aname, "label": label, "ws": member_ws,
                         "branch": mbranch, "path": wt_path, "ready": ok})
         print(f"  {'started' if ok else 'FAILED '} {aname}  ({role}, {model}) [{label}]")
     return {"teamkey": tk, "created": True, "branch": branch, "members": members}
@@ -347,6 +397,7 @@ def remove_team(repo: str, pfx: str, tk: str) -> list[str]:
     removed, branches = [], []
     for m in _team_worktrees(repo, pfx):
         if m["tk"] == tk and m["ws"]:
+            _unstamp_role(m["ws"])            # drop the role-state stamp (QE gate)
             herdr.worktree_remove(m["ws"])
             removed.append(m["role"])
             if m.get("branch"):
