@@ -29,27 +29,39 @@ cases, no diff. QE's finding: the handoff is the bigger lever. Both ship togethe
 - Turning on the rest of `team-guard`. Ships **separately**, staged; this is the QE gate only.
 
 ## 1 · Handoff — what the dev (and PM) give QE
-- **Expected situations WITH results** — concrete `input → expected observable` for every
-  known case. The **floor, not the scope.** Hand **all** of them — more floor is better;
-  withholding a known case loses the agreement and shrinks the floor. (The count was never
-  the problem; framing them as the whole scope was.)
-- **Interface** — call shape, inputs, outputs.
-- **Invariants** — what must stay true ("git stays clean", "names globally unique", "zero
-  residue after teardown"). Properties, handed as inputs; QE does not diff or re-derive them.
-- **Risk surface** — what the feature *touches* / was fragile ("mutates shared git state",
-  "depends on spawn timing", "lives in the prefix namespace"). Aims the hunt. **Not** the method.
-- **Oracle per claim** — a *specific* observation that is: **independent of the SUT's own
-  output** (not the command's stdout); **non-destructive, or paired with a residue sweep**;
-  **discriminating** (separates right from wrong, not merely "present"). **Hazards flagged:**
-  combination-only and timing-window observables. **Hazard-only action — severity-aware
-  (QE's catch):** if a behavior's *only* oracle is hazardous (destructive / combination /
-  timing), the consequence scales with severity: **P2/P3 → WARN-and-proceed**; **P0/P1 →
-  escalate** (block, or force the dev to supply a safe/independent oracle) — we don't
-  silently ship a merge-blocking behavior we can't cleanly verify. **No external observable
-  at all → the dev flags a spec defect up front.**
-- **Safe env + black-box tools** — sandbox + clearance for the dangerous cases
-  (concurrency, partial teardown, collision with a live team) and any tool bash can't reach.
-- **Not given:** the implementation; the situations framed as the complete scope.
+Six things. The first is the floor QE starts from; the rest aim and equip its hunt.
+
+1. **Known cases, with their expected results.** Concrete pairs: "this input → you should
+   see this." Hand over *every* known case. This is the floor QE builds on, not the limit of
+   what it tests. (More is better. The old mistake wasn't giving these — it was treating them
+   as the whole job.)
+
+2. **Interface.** How the feature is called: inputs and outputs.
+
+3. **Invariants — what must always stay true.** For example: git status stays clean, agent
+   names are unique, teardown leaves nothing behind. QE uses these to invent attacks; it
+   doesn't re-derive them.
+
+4. **Risk surface — what the feature touches and where it's shaky.** For example: changes
+   shared git state, depends on spawn timing, shares the 2-letter prefix namespace. This
+   points QE's hunt. It is *not* how the feature was built.
+
+5. **For each claim, an oracle — a specific way to check it from the outside.** Each one must:
+   - not trust the system's own say-so — check git / the filesystem / herdr directly, not the
+     command's own output;
+   - not be destructive, or come with a cleanup check;
+   - actually tell right from wrong, not just "something happened."
+
+   Flag any check that only works by combining steps, or only holds for a moment (timing). If
+   a claim has *no* outside check at all, say so up front — that's a spec defect. If the only
+   check is a risky one: for a low-severity claim, warn and move on; for a merge-blocker, stop
+   (or get the dev to supply a safe check) — don't ship something important you can't verify.
+
+6. **A safe place to run, plus any tools.** A sandbox and the go-ahead for the dangerous
+   cases (running things at once, half-finished teardown, colliding with a live team), and any
+   tool plain bash can't reach.
+
+**Not handed over:** the implementation, and the known cases dressed up as "the complete test list."
 
 ## 2 · Planning — QE side
 - **Inbound task = enter planning.** Treat the handoff as **input, never scope**.
