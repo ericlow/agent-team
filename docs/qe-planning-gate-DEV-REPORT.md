@@ -3,11 +3,19 @@
 `ag-dq-dev`, 2026-12-21. Branch `ag/dq` (not merged). Spec: `docs/qe-planning-gate-spec.md`.
 
 ## Bottom line
-Built, unit-tested (48 pass), and **live-smoked in a real herdr pane**: a spawned QE is
-blocked from running/changing anything until it writes a plan, and unblocked after. The one
-thing that could have killed the approach — do hooks fire under permission-bypass mode, in a
-real pane — is now **proven yes**. Independent QE verification is running (`qa/REPORT-gate.md`
-when done).
+Built, unit-tested (48 pass), **live-smoked in a real herdr pane**, and **QE-verified** (it
+found one blocker, now fixed). A spawned QE is blocked from running/changing anything until
+it writes a plan, and unblocked after. The one thing that could have killed the approach —
+do hooks fire under permission-bypass mode, in a real pane — is **proven yes**.
+
+## QE verification round-trip (`qa/REPORT-gate.md`)
+`ag-dq-qe` verified it black-box and found:
+- **1 BLOCKER (fixed):** the qa/ write-boundary was a `/qa/` substring match, so `/tmp/qa/evil`
+  and `<cwd>/qa/../bin/evil` were allowed — a QE could write outside its qa/ (incl. source via
+  `qa/..`). Fixed (`cb46de8`): the hook now canonicalizes the path and requires it inside the
+  QE's qa dir; regression tests added; QE is re-verifying.
+- **1 WARN (known, deferred):** no "fail closed" — an unstamped workspace is allowed.
+- **PASS otherwise:** no no-plan command bypass found across 21 obfuscation attempts.
 
 ## What it does
 A QE can't run or change anything until it has written a test plan
