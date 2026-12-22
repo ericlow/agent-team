@@ -6,6 +6,9 @@ Newest first, grouped by date (`YYYY-MM-DD`). Each entry is a **what** line (≤
 
 - Plain-words rule now explicitly covers PR descriptions, commit messages, issues, and docs — not just chat replies
   - why: PR bodies drifted into conversation shorthand ("unit of correctness", "source→store identity match") that a cold reviewer — or anyone else on a shared repo — can't parse; these artifacts outlive the chat and reach people who were never in it
+- Add `docs/self-validating-role-changes.md`: the method behind the QE role fixes — edit the team's own role, then measure the change on fresh throwaway teams running a real task
+  - why: validating a prompt change on isolated fresh instances is how we told a real improvement from a better-sounding one — the same task went 0/3 → 3/3, and the spread across trials is what revealed the cause was dev scoping, not the QE
+  - why: the agent-team optimized its own roles while driving a separate team that was validating code — a reusable loop (change the tool, validate on disposable copies of the tool) worth recording, not leaving in a chat log
 
 ## 2026-12-21
 
