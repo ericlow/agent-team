@@ -4,9 +4,10 @@ Newest first, grouped by date (`YYYY-MM-DD`). Each entry is a **what** line (≤
 
 ## 2026-12-22
 
-- developer.md: a data-producing feature's unit-of-correctness ALWAYS includes the records it writes, even when the diff only touches presentation
+- developer.md: a feature's unit-of-correctness ALWAYS includes its full internal footprint (DB rows, files, state, messages) — not just the user-facing surface — even when the diff only touches presentation; checked by identity over the full set, not a sample
   - why: measured — a 3x repeatability test showed feed→DB identity matching happened in only 1/4 runs; the variance was the DEV scoping the contract to "the header", so QE rigorously tested the links and never claimed (or checked) ingestion
   - why: the QE evidence-discipline fix is robust, but an agent shrinks SCOPE to the cheapest the contract allows — so the scope must be pinned on the dev side, not left to the QE to expand
+  - why: after the fix, a 3x rerun flipped feed→DB-by-default from 0/3 to 3/3 — the dev scoped ingestion in every time and the QE did the source→store identity match unprompted (2 full-set, 1 sampled)
 
 ## 2026-12-21
 
