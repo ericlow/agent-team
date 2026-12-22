@@ -2,6 +2,11 @@
 
 Newest first, grouped by date (`YYYY-MM-DD`). Each entry is a **what** line (≤120 chars) plus an indented **why** line (≤120 chars).
 
+## 2026-12-22
+
+- Plain-words rule now explicitly covers PR descriptions, commit messages, issues, and docs — not just chat replies
+  - why: PR bodies drifted into conversation shorthand ("unit of correctness", "source→store identity match") that a cold reviewer — or anyone else on a shared repo — can't parse; these artifacts outlive the chat and reach people who were never in it
+
 ## 2026-12-21
 
 - QE standard of evidence: a P0/golden-path claim needs a specific check on EVERY available value — expected established independently (read or derived), both values shown; counts/totals/tallies/self-reports banned
