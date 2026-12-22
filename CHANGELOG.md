@@ -2,6 +2,12 @@
 
 Newest first, grouped by date (`YYYY-MM-DD`). Each entry is a **what** line (≤120 chars) plus an indented **why** line (≤120 chars).
 
+## 2026-12-22
+
+- developer.md: a data-producing feature's unit-of-correctness ALWAYS includes the records it writes, even when the diff only touches presentation
+  - why: measured — a 3x repeatability test showed feed→DB identity matching happened in only 1/4 runs; the variance was the DEV scoping the contract to "the header", so QE rigorously tested the links and never claimed (or checked) ingestion
+  - why: the QE evidence-discipline fix is robust, but an agent shrinks SCOPE to the cheapest the contract allows — so the scope must be pinned on the dev side, not left to the QE to expand
+
 ## 2026-12-21
 
 - QE standard of evidence: a P0/golden-path claim needs a specific check on EVERY available value — expected established independently (read or derived), both values shown; counts/totals/tallies/self-reports banned
