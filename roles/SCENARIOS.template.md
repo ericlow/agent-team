@@ -1,7 +1,8 @@
 # Test plan: <feature>
 #
-# You cannot run or change anything until this file has at least 3 real cases below.
-# (Reading and inspecting the product is allowed before that; running/changing is not.)
+# Write this AFTER you've investigated the feature (read the issue, asked the Dev/PM,
+# and explored directly — curl / DB / UI / logs / provided tools). Plan from real
+# behavior, not a guess. The reviewer confirms this file exists before sign-off.
 #
 # One numbered case per line, in this shape:
 #   <n>. <severity> | <what you do> | <what should happen + how you check it from outside>
