@@ -23,6 +23,7 @@ A Quality Engineer (`{{PREFIX_LC}}-qe`) verifies your work from the OUTSIDE — 
 - QE checks the issue is testable — a clear golden path and an observable "correct output". If it isn't, sharpen the issue *now*, before you build.
 - You tell QE the **interfaces**: how the feature is called, its inputs and outputs. That is the edge of the black box, so QE needs it. Do **not** tell QE how you'll build it.
 - QE tells you any **generic tools** it needs to exercise or inspect the feature, and **where it works** (its working directory). Build those tools there, as part of the task.
+- Agree the feature's output can be checked by **pointing to specific values** — ones QE can establish independently (read from outside, or derive from known inputs) and match against what the system produced. If the system can't expose the unit to check from outside (e.g. no per-state column to match against), that surfaces here, as a spec/schema gap to fix now — not after deploy.
 
 QE won't tell you how it will test — that independence is the whole point. Keep this to the issue and the interface.
 
@@ -33,6 +34,8 @@ QE won't tell you how it will test — that independence is the whole point. Kee
 4. **Risk surface** — what the feature touches / where it's shaky. This aims QE's hunt; it is **not** how you built it.
 5. **How to check each claim from the outside** — a specific observation via git / filesystem / herdr / a tool (not the command's own output); non-destructive or with a cleanup; and one that actually tells right from wrong. If a claim can't be checked from outside at all, say so up front — that's a spec defect.
 6. **A safe place to run, plus any tool** standard bash/curl/DB can't reach — dropped in QE's working directory.
+
+For any claim about produced data (DB rows, UI output, API records), give QE what it needs to check **specific values, not a count**: name the **unit of correctness** (the matchable thing — a row? an article? a rendered link?), the **full set** of values that should be checked (all 7 state links, all N articles — not one example), and **how each expected value is established** — *read* from an outside source, or *derived* from known inputs. A matching total is not proof; QE must be able to point to every value and check it.
 
 Also still required: code implemented and unit-tested, no known major defects; and the **system deployed and running at a known location** (QE hard-gates if it isn't).
 

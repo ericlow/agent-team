@@ -50,6 +50,31 @@ Not handed over: the implementation, or the known cases dressed up as "the compl
 ```
 **severity (3 levels):** `P0` blocks the merge · `P1` blocks the ship · `P2` tracked, doesn't block.
 
+## 2a · The standard of evidence — a specific check on every available value
+Added 2026-12-21 after the PR #75 run (below). The QE passed PR #75 on an **aggregate**: it matched
+`articles_found=70` to its own summed feed counts (70) and never matched a single live article to a
+single DB row. A matching total is a coincidence — it proves nothing about *which* items. Asked, the
+QE was honest: *"the cheap check is the one I took."* That is the real force at work — **the model is
+lazy**: whatever floor a rule sets, it hugs. A better-worded rule just relocates the floor.
+
+So the rule is not a per-feature checklist (data rule, UI rule, …) — laziness defeats those. It is one
+general **standard of evidence**, feature-agnostic:
+- Evidence is a **specific check on a specific value** — for one concrete value the system produced,
+  an assertion of what it *should* be, re-runnable, that tells right from wrong.
+- The expected value is **established independently of the system** — *read* from an outside source
+  **or** *derived* from known inputs. Never read back from the system's own output.
+- **Every available value is checked and shown**, not a sample. 1 is the floor (only when the set holds
+  one); the whole set is the goal. Both values appear in the report as real strings.
+- Banned as proof: counts, totals, the system's own word, and **tallies of matches ("10/10 matched")** —
+  a tally is itself a count no one can re-check.
+
+Enforcement is the **reviewer**, not a hook (a hook can't judge evidence quality): it grades every
+P0/golden-path claim on two axes — *specific* (pick one shown value, reproduce the expected by reading
+or re-deriving, confirm it equals the observed) and *complete* (all available values shown, not a
+sample) — and withholds sign-off if either fails. Encoded in `roles/qe.md`, `roles/reviewer.md`,
+`roles/developer.md` (the dev declares the unit of correctness, the full value set, and how each
+expected value is established), and the `SCENARIOS.md` template.
+
 ## 3 · The one hard rule — black-box write-boundary (`team-guard` hook)
 The QE is black-box: it tests the product from the outside and **writes only under its `qa/`
 dir, never the application source.** The `team-guard` PreToolUse hook enforces this (it

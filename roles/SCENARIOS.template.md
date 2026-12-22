@@ -10,6 +10,9 @@
 # severity:  P0 blocks the merge  ·  P1 blocks the ship  ·  P2 tracked, doesn't block
 # "how you check it" must look at the product from the outside (git / filesystem /
 # herdr / the documented test tool) — never the command's own output, never the source.
+# For any data/UI claim it must point to SPECIFIC values checked against an expectation you
+# establish independently (read from outside, or derived) and SHOW both — every available
+# value, not a sample, never a count or tally. 1 value is the floor; the whole set is the goal.
 #
 # Must cover: the dev's known cases, bad inputs, edge cases, half-finished/cleanup
 # states, and at least one failure mode specific to THIS feature.

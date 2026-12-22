@@ -2,6 +2,14 @@
 
 Newest first, grouped by date (`YYYY-MM-DD`). Each entry is a **what** line (≤120 chars) plus an indented **why** line (≤120 chars).
 
+## 2026-12-21
+
+- QE standard of evidence: a P0/golden-path claim needs a specific check on EVERY available value — expected established independently (read or derived), both values shown; counts/totals/tallies/self-reports banned
+  - why: measured — QE passed PR #75 on `articles_found=70` matching its own summed feed count (70), never matching one live article to one DB row; a matching total is a coincidence, proof of nothing about which items
+  - why: the model is lazy — it hugs whatever floor a rule sets, so per-feature rules (data rule, UI rule) just relocate the floor; one general "specific value, independently established, shown, every value" closes aggregates, samples-of-one, and tallies at once
+  - why: "10/10 matched" is itself a count no one can re-check, so the reviewer grades evidence (specific + complete) by reproducing one shown value — self-discipline doesn't bind a lazy agent, an external re-check does
+- Reviewer now grades QE evidence quality (specific + complete), not just that a test plan exists; dev handoff must declare the unit of correctness, the full value set, and how each expected value is established
+
 ## 2026-12-20
 
 - Comms: "think in names, write in plain words" added to `roles/_common.md` + project `CLAUDE.md` (deliberately NOT global)
