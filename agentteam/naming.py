@@ -8,8 +8,14 @@ naming, standing-agent names). Keep it dependency-free and side-effect-free.
 
 from __future__ import annotations
 
+import hashlib
 import os
 import re
+
+# Max sanitized-name length. A herdr agent name is `<pfx>-<teamkey>-<role>` and must be
+# <= 32 chars ([a-z][a-z0-9_-]{0,31}). Worst case: pfx(2)+"-"+abbr(3,"dqp")+"-"+slug+
+# "-"+role(6,"review") = 14 + slug, so slug <= 18; 16 leaves margin.
+_MAX_SLUG = 16
 
 # Model tiers → (model id, ModelWord). The ModelWord is the capitalised token
 # used in worker labels (HE_dev-Sonnet-2). Mirrors hh_tier.
@@ -169,6 +175,11 @@ def teamkey(mode: str, name: str | None = None) -> str:
     if not name or name == "default":
         return abbr
     slug = re.sub(r"[^a-z0-9-]+", "-", name.lower()).strip("-")
+    if len(slug) > _MAX_SLUG:
+        # Cap length (the derived agent name must fit 32 chars) and append a short
+        # hash of the original name so two distinct long names don't collide.
+        h = hashlib.sha1(name.encode()).hexdigest()[:3]
+        slug = slug[: _MAX_SLUG - 4].rstrip("-") + "-" + h
     return f"{abbr}-{slug}" if slug else abbr
 
 

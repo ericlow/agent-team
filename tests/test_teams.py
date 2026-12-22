@@ -38,6 +38,19 @@ def test_teamkey_lowercases_and_sanitizes_name():
     assert __import__("re").fullmatch(r"[a-z][a-z0-9_-]*", name)
 
 
+def test_teamkey_caps_length_for_valid_agent_names():
+    # a long --name overran herdr's 32-char agent-name limit and failed every start
+    long = "a-very-long-team-name-that-exceeds-the-limit-by-a-lot"
+    tk = naming.teamkey("dev+qe+pm", long)                 # dqp = worst-case abbr
+    name = naming.member_name("he", tk, "review")          # review = longest role
+    assert len(name) <= 32
+    assert __import__("re").fullmatch(r"[a-z][a-z0-9_-]*", name)
+    # distinct long names stay distinct after truncation (hash suffix)
+    assert naming.teamkey("dev+qe", long) != naming.teamkey("dev+qe", long + "-extra")
+    # short names are left untouched
+    assert naming.teamkey("dev+qe", "Mixed-Case") == "dq-mixed-case"
+
+
 def test_mode_roles_reviewer_always_present():
     assert naming.mode_roles("dev+qe") == ["dev", "qe", "review"]
     assert naming.mode_roles("dev+qe+pm") == ["dev", "qe", "review", "pm"]
