@@ -159,9 +159,17 @@ def role_model(role: str, dev_tier: str) -> str:
 
 def teamkey(mode: str, name: str | None = None) -> str:
     """Stable per-team key: the mode abbreviation for a default team, '<abbr>-<name>'
-    for a named one. ('dev+qe', None) -> 'dq'; ('dev+qe', 'foo') -> 'dq-foo'."""
+    for a named one. ('dev+qe', None) -> 'dq'; ('dev+qe', 'foo') -> 'dq-foo'.
+
+    The name is lowercased and sanitized to [a-z0-9-] because the herdr agent name
+    is derived from the teamkey (member_name), and herdr requires agent names to be
+    lowercase ([a-z][a-z0-9_-]). So ('dev+qe', 'MAIN') -> 'dq-main', not 'dq-MAIN'
+    (which produced the invalid agent name 'he-dq-MAIN-dev' and failed every start)."""
     abbr = _MODES[mode][0]
-    return abbr if not name or name == "default" else f"{abbr}-{name}"
+    if not name or name == "default":
+        return abbr
+    slug = re.sub(r"[^a-z0-9-]+", "-", name.lower()).strip("-")
+    return f"{abbr}-{slug}" if slug else abbr
 
 
 def team_label(pfx: str, tk: str) -> str:

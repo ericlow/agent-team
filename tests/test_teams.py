@@ -25,6 +25,19 @@ def test_teamkey_default_and_named():
     assert naming.teamkey("dev+qe+pm", "bar") == "dqp-bar"
 
 
+def test_teamkey_lowercases_and_sanitizes_name():
+    # herdr agent names (derived from the teamkey) must be lowercase — an uppercase
+    # --name produced an invalid agent name and failed every start. Sanitize it.
+    assert naming.teamkey("dev+qe", "MAIN") == "dq-main"
+    assert naming.teamkey("dev+qe", "Foo Bar!") == "dq-foo-bar"
+    assert naming.teamkey("dev+qe", "A/B") == "dq-a-b"
+    # and the derived agent name is then valid (lowercase, [a-z0-9_-])
+    tk = naming.teamkey("dev+qe", "MAIN")
+    name = naming.member_name("he", tk, "dev")
+    assert name == "he-dq-main-dev"
+    assert __import__("re").fullmatch(r"[a-z][a-z0-9_-]*", name)
+
+
 def test_mode_roles_reviewer_always_present():
     assert naming.mode_roles("dev+qe") == ["dev", "qe", "review"]
     assert naming.mode_roles("dev+qe+pm") == ["dev", "qe", "review", "pm"]
