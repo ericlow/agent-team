@@ -2,6 +2,12 @@
 
 Newest first, grouped by date (`YYYY-MM-DD`). Each entry is a **what** line (≤120 chars) plus an indented **why** line (≤120 chars).
 
+## 2026-12-20
+
+- Comms: "think in names, write in plain words" added to `roles/_common.md` + project `CLAUDE.md` (deliberately NOT global)
+  - why: a flat "no jargon" ban fought how the model reasons (it names ideas anyway) and got ignored; reframing as think-then-translate matches the workflow so it sticks
+  - why: kept out of personal global config on purpose — these repos are shared with others, so plain-speak is set per-project, not imposed from one person's machine
+
 ## 2026-12-19
 
 - Teams model: `team-dev-qe`/`team-pm-dev-qe` build a self-contained team (Dev+QE+Reviewer[+PM]) as ONE in-tree worktree PER MEMBER, each its own clickable line under the repo-root anchor (supersedes same-day "members as tabs")

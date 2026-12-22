@@ -8,8 +8,14 @@ naming, standing-agent names). Keep it dependency-free and side-effect-free.
 
 from __future__ import annotations
 
+import hashlib
 import os
 import re
+
+# Max sanitized-name length. A herdr agent name is `<pfx>-<teamkey>-<role>` and must be
+# <= 32 chars ([a-z][a-z0-9_-]{0,31}). Worst case: pfx(2)+"-"+abbr(3,"dqp")+"-"+slug+
+# "-"+role(6,"review") = 14 + slug, so slug <= 18; 16 leaves margin.
+_MAX_SLUG = 16
 
 # Model tiers → (model id, ModelWord). The ModelWord is the capitalised token
 # used in worker labels (HE_dev-Sonnet-2). Mirrors hh_tier.
@@ -159,9 +165,22 @@ def role_model(role: str, dev_tier: str) -> str:
 
 def teamkey(mode: str, name: str | None = None) -> str:
     """Stable per-team key: the mode abbreviation for a default team, '<abbr>-<name>'
-    for a named one. ('dev+qe', None) -> 'dq'; ('dev+qe', 'foo') -> 'dq-foo'."""
+    for a named one. ('dev+qe', None) -> 'dq'; ('dev+qe', 'foo') -> 'dq-foo'.
+
+    The name is lowercased and sanitized to [a-z0-9-] because the herdr agent name
+    is derived from the teamkey (member_name), and herdr requires agent names to be
+    lowercase ([a-z][a-z0-9_-]). So ('dev+qe', 'MAIN') -> 'dq-main', not 'dq-MAIN'
+    (which produced the invalid agent name 'he-dq-MAIN-dev' and failed every start)."""
     abbr = _MODES[mode][0]
-    return abbr if not name or name == "default" else f"{abbr}-{name}"
+    if not name or name == "default":
+        return abbr
+    slug = re.sub(r"[^a-z0-9-]+", "-", name.lower()).strip("-")
+    if len(slug) > _MAX_SLUG:
+        # Cap length (the derived agent name must fit 32 chars) and append a short
+        # hash of the original name so two distinct long names don't collide.
+        h = hashlib.sha1(name.encode()).hexdigest()[:3]
+        slug = slug[: _MAX_SLUG - 4].rstrip("-") + "-" + h
+    return f"{abbr}-{slug}" if slug else abbr
 
 
 def team_label(pfx: str, tk: str) -> str:

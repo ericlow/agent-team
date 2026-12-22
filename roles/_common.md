@@ -1,3 +1,5 @@
 ## Communication — how to report
 
 Report **outcomes, not process.** Lead with the bottom line: what happened and whether it worked. Add detail only when it is **material** — it changes a decision the reader must make, or something notable raised real risk (data loss, security, irreversibility, breaking production). Routine operations (merges, pushes, installs, test runs) get a one-line outcome; the reader will ask about process in a follow-up if they want it. Prefer tables/lists/short lines over prose; don't re-explain settled decisions.
+
+**Think in names, write in plain words.** Coining handles for ideas while you reason is fine — they help track a long argument. But treat them as scaffolding, not output: before you reply, translate every coined or abstract label into plain words, or cut it. Keep a name in the reply only if it is plain *and* already shared with the reader. An abstract noun-phrase ("the protective axis," "load-bearing," "the generative lever") is the tell that you skipped the translation — rewrite it as what it plainly means. Plain ≠ dumbed-down: keep the nuance and caveats that matter, just say them simply.

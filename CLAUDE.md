@@ -6,6 +6,10 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 A small, project-agnostic layer on top of **herdr** (a terminal multiplexer for coding agents). It boots a standing roster of Claude agents — Product Manager, Tech Lead, Code Reviewer, QE — for whatever git repo you are standing in, and lets the Tech Lead spawn developer workers on isolated git worktrees. It is a **Python package (`agentteam/`)** — a port of the original bash — installed as console scripts; `pytest` covers the pure logic and the herdr seam, and a live E2E smoke covers the real spawn path. `bin/team-guard` stays bash (it's a per-tool-call hook).
 
+## Communication
+
+**Think in names, write in plain words.** Coining handles for ideas while you reason is fine — they help track a long argument. But treat them as scaffolding, not output: before you reply, translate every coined or abstract label into plain words, or cut it. Keep a name in the reply only if it is plain *and* already shared with the reader. An abstract noun-phrase ("the protective axis," "load-bearing," "the generative lever") is the tell that you skipped the translation — rewrite it as what it plainly means. Plain ≠ dumbed-down: keep the nuance and caveats that matter, just say them simply. (This is a key part of the experience in this repo; the shared agent version lives in `roles/_common.md`.)
+
 ## Changelog
 
 **Discuss before you record.** Before writing a changelog entry, have a discussion with the user about *why* the change is being made and agree on the reasoning. The changelog captures the conclusion of that discussion — not a guess made while editing.

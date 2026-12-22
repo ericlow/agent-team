@@ -25,6 +25,32 @@ def test_teamkey_default_and_named():
     assert naming.teamkey("dev+qe+pm", "bar") == "dqp-bar"
 
 
+def test_teamkey_lowercases_and_sanitizes_name():
+    # herdr agent names (derived from the teamkey) must be lowercase — an uppercase
+    # --name produced an invalid agent name and failed every start. Sanitize it.
+    assert naming.teamkey("dev+qe", "MAIN") == "dq-main"
+    assert naming.teamkey("dev+qe", "Foo Bar!") == "dq-foo-bar"
+    assert naming.teamkey("dev+qe", "A/B") == "dq-a-b"
+    # and the derived agent name is then valid (lowercase, [a-z0-9_-])
+    tk = naming.teamkey("dev+qe", "MAIN")
+    name = naming.member_name("he", tk, "dev")
+    assert name == "he-dq-main-dev"
+    assert __import__("re").fullmatch(r"[a-z][a-z0-9_-]*", name)
+
+
+def test_teamkey_caps_length_for_valid_agent_names():
+    # a long --name overran herdr's 32-char agent-name limit and failed every start
+    long = "a-very-long-team-name-that-exceeds-the-limit-by-a-lot"
+    tk = naming.teamkey("dev+qe+pm", long)                 # dqp = worst-case abbr
+    name = naming.member_name("he", tk, "review")          # review = longest role
+    assert len(name) <= 32
+    assert __import__("re").fullmatch(r"[a-z][a-z0-9_-]*", name)
+    # distinct long names stay distinct after truncation (hash suffix)
+    assert naming.teamkey("dev+qe", long) != naming.teamkey("dev+qe", long + "-extra")
+    # short names are left untouched
+    assert naming.teamkey("dev+qe", "Mixed-Case") == "dq-mixed-case"
+
+
 def test_mode_roles_reviewer_always_present():
     assert naming.mode_roles("dev+qe") == ["dev", "qe", "review"]
     assert naming.mode_roles("dev+qe+pm") == ["dev", "qe", "review", "pm"]
@@ -112,6 +138,13 @@ def test_team_create_idempotent_teardown(monkeypatch, tmp_path):
         assert os.path.isdir(os.path.join(repo, "worktrees", "dq-review"))
         # QE's qa/ lives in the QE worktree (its own folder, not the Dev's)
         assert os.path.isfile(os.path.join(repo, "worktrees", "dq-qe", "qa", "CLAUDE.md"))
+        # QE planning gate: the test-plan template is seeded, and ONLY the QE is stamped
+        assert os.path.isfile(os.path.join(repo, "worktrees", "dq-qe", "qa", "SCENARIOS.md"))
+        qe_ws = next(m["ws"] for m in res["members"] if m["role"] == "qe")
+        assert (roster._STATE_DIR / qe_ws).read_text() == "qe"
+        for m in res["members"]:
+            if m["role"] != "qe":                       # v1 is staged to the QE gate only
+                assert not (roster._STATE_DIR / m["ws"]).exists()
         # in-tree worktrees hidden via LOCAL exclude (not committed .gitignore)
         excl = os.path.join(repo, ".git", "info", "exclude")
         assert "worktrees/" in open(excl).read()
@@ -131,8 +164,9 @@ def test_team_create_idempotent_teardown(monkeypatch, tmp_path):
         assert res2["created"] is False
         assert sum(1 for x in herdr.workspaces() if x.get("label") == dev_label) == 1
 
-        # teardown removes every member worktree + line
+        # teardown removes every member worktree + line, and drops the QE's role stamp
         assert roster.remove_team(repo, pfx, "dq") == ["dev", "qe", "review"]
+        assert not (roster._STATE_DIR / qe_ws).exists()
         assert roster.teams(repo, pfx) == []
         assert not os.path.isdir(os.path.join(repo, "worktrees", "dq"))
         assert not os.path.isdir(os.path.join(repo, "worktrees", "dq-qe"))

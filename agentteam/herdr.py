@@ -136,15 +136,19 @@ def tab_create(workspace: str, label: str | None = None, cwd: str | None = None)
 
 
 def agent_start(name: str, pane: str, model: str, *, role_file: str | None = None,
-                skip_permissions: bool = False, timeout_ms: int = 120000) -> None:
+                settings_file: str | None = None, skip_permissions: bool = False,
+                timeout_ms: int = 120000) -> None:
     """One start attempt. Raises HerdrError on failure — the retry lives in
-    startup.py (the state machine), not here."""
+    startup.py (the state machine), not here. `settings_file` registers a Claude
+    settings file (used to install the team-guard PreToolUse hook for a QE)."""
     args = ["agent", "start", name, "--kind", "claude", "--pane", pane,
             "--timeout", str(timeout_ms), "--", "--model", model]
     if skip_permissions:
         args.append("--dangerously-skip-permissions")
     if role_file:
         args += ["--append-system-prompt-file", role_file]
+    if settings_file:
+        args += ["--settings", settings_file]
     run(*args)
 
 
