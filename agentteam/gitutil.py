@@ -7,6 +7,7 @@ repo anchor and owns teardown. The ~/.claude.json trust-seed lives in startup.py
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -56,6 +57,36 @@ def git_exclude(repo: str, pattern: str) -> None:
             f.write(f"{sep}{pattern}\n")
     except Exception:
         pass
+
+
+def clear_stale_worktree(repo: str, path: str, branch: str | None = None) -> bool:
+    """Remove a leftover git worktree at `path` (and delete `branch`) so a fresh one
+    can be created there. Best-effort; returns True if it cleared anything.
+
+    For the not-idempotent-against-orphans bug (AGE-203): a team-create run that died
+    after `git worktree add` but before herdr registered the workspace leaves the
+    worktree dir + branch behind. The next run's `herdr worktree create` then hits
+    `fatal: '<path>' already exists` and the whole command aborts. Callers must first
+    confirm no LIVE herdr member is bound to the path — this only clears orphans."""
+    cleared = False
+    target = Path(path).resolve()
+    listing = _git(repo, "worktree", "list", "--porcelain").stdout
+    registered = any(
+        line.startswith("worktree ") and Path(line[len("worktree "):]).resolve() == target
+        for line in listing.splitlines())
+    if registered:
+        _git(repo, "worktree", "remove", "--force", path)
+        cleared = True
+    if target.exists():                       # unregistered leftover dir, or a failed remove
+        shutil.rmtree(target, ignore_errors=True)
+        cleared = True
+    if cleared:
+        _git(repo, "worktree", "prune")       # drop the registry entry so the branch frees up
+    if branch and _git(repo, "show-ref", "--verify", "--quiet",
+                       f"refs/heads/{branch}").returncode == 0:
+        _git(repo, "branch", "-D", branch)
+        cleared = True
+    return cleared
 
 
 def clean_worktree(path: str, base: str, branch: str) -> None:

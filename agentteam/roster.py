@@ -184,6 +184,18 @@ def _pane_of(ws_id: str) -> str:
     return ps[0]["pane_id"] if ps else ""
 
 
+def _live_ws_at(repo: str, path: str) -> bool:
+    """True if a LIVE herdr workspace is bound to the git worktree at `path`. Guards
+    the AGE-203 orphan cleanup: a worktree is only safe to clear and recreate when no
+    live herdr member occupies it (a leftover from a run that died mid-create isn't)."""
+    target = str(Path(path).resolve())
+    live = {w.get("workspace_id") for w in herdr.workspaces()}
+    for wt in herdr.worktrees(repo):
+        if wt.get("path") and str(Path(wt["path"]).resolve()) == target:
+            return wt.get("open_workspace_id") in live
+    return False
+
+
 def backstop(name: str, tl: str, timeout_ms: int = 1800000) -> None:
     """Launch team-watch in the background so the TL is pinged on completion."""
     try:
@@ -323,6 +335,12 @@ def ensure_team(repo: str, pfx: str, mode: str, dev_tier: str,
         label = naming.member_label(pfx, tk, role)
         mbranch = naming.member_branch(lc, tk, role)
         wt_path = str(Path(repo) / "worktrees" / naming.member_subdir(tk, role))
+        # Idempotency keys off herdr workspaces, but a run that died after `git
+        # worktree add` and before herdr registered the workspace leaves an orphan
+        # worktree+branch that would make the next create fail (AGE-203). Clear it —
+        # but only when no live herdr member is bound to the path.
+        if not _live_ws_at(repo, wt_path) and gitutil.clear_stale_worktree(repo, wt_path, mbranch):
+            print(f"  cleared stale {role} worktree at {wt_path} (orphan from a prior run)")
         pane = herdr.worktree_create(repo, base, mbranch, label, path=wt_path)
         if not pane:
             raise RuntimeError(f"could not create {role} worktree")

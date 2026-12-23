@@ -4,6 +4,9 @@ Newest first, grouped by date (`YYYY-MM-DD`). Each entry is a **what** line (≤
 
 ## 2026-12-22
 
+- team-dev-qe no longer aborts on a leftover worktree: `ensure_team` clears an orphan `worktrees/<tk>` dir+branch before recreating, guarded so a live member is never touched (AGE-203)
+  - why: a run that died after `git worktree add` but before herdr registered the workspace left the worktree behind; the next create hit `fatal: '<path>' already exists` and the whole command aborted, forcing a manual `git worktree remove` + `git branch -D` to unblock
+  - why: idempotency keyed only off herdr workspaces, which drift out of sync with git worktree state on a mid-create failure — the `_live_ws_at` guard reclaims the orphan only when no herdr member is bound to its path
 - developer.md: a feature's unit-of-correctness ALWAYS includes its full internal footprint (DB rows, files, state, messages) — not just the user-facing surface — even when the diff only touches presentation; checked by identity over the full set, not a sample
   - why: measured — a 3x repeatability test showed feed→DB identity matching happened in only 1/4 runs; the variance was the DEV scoping the contract to "the header", so QE rigorously tested the links and never claimed (or checked) ingestion
   - why: the QE evidence-discipline fix is robust, but an agent shrinks SCOPE to the cheapest the contract allows — so the scope must be pinned on the dev side, not left to the QE to expand

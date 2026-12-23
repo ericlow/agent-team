@@ -179,3 +179,50 @@ def test_team_create_idempotent_teardown(monkeypatch, tmp_path):
             if root and os.path.realpath(root) == rr:
                 herdr.worktree_remove(x["workspace_id"])
                 herdr.workspace_close(x["workspace_id"])
+
+
+@pytest.mark.skipif(not herdr.server_running(), reason="herdr server not running")
+def test_team_create_survives_orphan_worktree(monkeypatch, tmp_path):
+    # AGE-203: a prior run that died after `git worktree add` but before herdr
+    # registered the workspace leaves an orphan worktree+branch. The next create
+    # must clear it and succeed, not abort with worktree_create_failed.
+    monkeypatch.setattr(startup, "start_worker", lambda *a, **k: True)
+    monkeypatch.setattr(startup, "await_ready", lambda *a, **k: True)
+    monkeypatch.setattr(startup, "claude_trust", lambda *a, **k: None)
+    monkeypatch.setattr(startup, "cd_pane", lambda *a, **k: True)
+
+    repo = str(tmp_path / "orphanrepo")
+    os.makedirs(repo)
+    subprocess.run(["git", "init", "-q", repo], check=True)
+    _git(repo, "config", "user.email", "t@t.t")
+    _git(repo, "config", "user.name", "t")
+    _git(repo, "commit", "-q", "--allow-empty", "-m", "init")
+
+    pfx = roster.resolve_prefix(repo)
+    base = subprocess.run(["git", "-C", repo, "rev-parse", "--abbrev-ref", "HEAD"],
+                          capture_output=True, text=True).stdout.strip()
+    # forge the orphan the real bug leaves behind: the Dev worktree + branch on disk,
+    # with NO herdr workspace bound to it.
+    dev_path = os.path.join(repo, "worktrees", "dq")
+    dev_branch = naming.member_branch(pfx.lower(), "dq", "dev")
+    _git(repo, "worktree", "add", "-q", "-b", dev_branch, dev_path, base)
+    assert os.path.isdir(dev_path)
+    assert not roster._live_ws_at(repo, dev_path)   # orphan: no live herdr member
+
+    try:
+        res = roster.ensure_team(repo, pfx, "dev+qe", "sonnet")
+        # it recovered: full team built instead of aborting on the stale path
+        assert res["created"] is True
+        assert {m["role"] for m in res["members"]} == {"dev", "qe", "review"}
+        assert os.path.isdir(os.path.join(repo, "worktrees", "dq"))
+        assert os.path.isdir(os.path.join(repo, "worktrees", "dq-qe"))
+        assert len(roster.teams(repo, pfx)) == 1
+    finally:
+        roster.remove_team(repo, pfx, "dq")
+        rr = os.path.realpath(repo)
+        for x in herdr.workspaces():
+            wt = x.get("worktree") or {}
+            root = wt.get("repo_root") or wt.get("checkout_path") or ""
+            if root and os.path.realpath(root) == rr:
+                herdr.worktree_remove(x["workspace_id"])
+                herdr.workspace_close(x["workspace_id"])
