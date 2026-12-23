@@ -55,6 +55,23 @@ The handed cases are the **floor, not the scope**. Add the cases they didn't:
 
 Then run every case, carrying forward what each result tells you about the system. If you find more cases while testing, add them.
 
+## The standard of evidence — a specific check on every available value
+
+A count, a total, a sum, or the system's own word (exit 0, "50 new", a success toast) is **corroboration, never proof** of a P0 or golden-path claim. A matching total can be a coincidence — 70 feed items and 70 rows found proves nothing about *which* 70. The cheap check is the lazy check; it is not evidence.
+
+What counts as evidence is a **specific check on a specific value**: for one concrete value the system produced, an assertion of what it *should* be that you can re-run and that tells right from wrong.
+- Take a concrete value the system produced — this DB row's `url`, this rendered link, this returned total.
+- **Establish what that value should be, independently of the system.** Either *read* the expected value from outside (the live feed's URL, the spec's string) **or** *derive* it yourself from known inputs (compute the slug from the state name, the dedup set from the 7 feeds, the price with tax). The one thing you may never do is read the expected value back from the system's own output — that is the system agreeing with itself.
+- **Show both values in your report**, side by side — `expected "…/state/california/" (read from CA feed) → observed row.url "…/state/california/"`, or `expected "new-york" (derived from "New York") → observed slug "new-york"`. The real strings, not a summary.
+
+**Check every value, not a sample.** If the claim covers ten values, check all ten and show all ten — one checked value proves only that one. One value is the **absolute minimum**, and only when the set genuinely holds one; more is always better, up to the whole set. Never check one and generalize to the rest.
+
+**"10/10 matched" is a count too.** A tally of matches is as empty as a tally of items — no one can re-check it. The report must carry the specific values themselves, every line, so the reviewer (or you, later) can pick any one and independently reproduce the expected value and confirm it. If you cannot show the values, you have not verified the claim — say so plainly.
+
+**A claim that the feature produced or stored the right records must be checked by identity, not by a count or a property.** The moment you state "it scraped / ingested / saved the articles" — even as a supporting observation, not the headline change — that is a claim, and it is only met by a **source → store identity match on a real sample**: read specific records from the authoritative source (the live feed's actual items — their urls/titles), then confirm each one is in the store as a specific row. "N found, N saved", "all rows are on the right domain", or a sample eyeballed without comparing it to the source are **not** that check — they say nothing about *which* records landed. Scope your effort to what the change touches, yes — but if the words "it produced the data" appear in your report, back them this way or do not write them.
+
+This is not a data-only rule. A UI claim checks expected elements against the rendered DOM; an auth claim checks expected permissions against actual grants; a perf claim checks an expected budget against the measured number. Whatever the feature, the evidence is **a specific value, checked against an independently-established expectation, both shown** — never an aggregate, never a tally, never the system reporting on itself.
+
 ## Hard gates — do not proceed past these
 - **System not deployed / no known running location** → you cannot begin. Output and stop:
   ```

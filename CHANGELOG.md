@@ -2,6 +2,22 @@
 
 Newest first, grouped by date (`YYYY-MM-DD`). Each entry is a **what** line (≤120 chars) plus an indented **why** line (≤120 chars).
 
+## 2026-12-22
+
+- Plain-words rule now explicitly covers PR descriptions, commit messages, issues, and docs — not just chat replies
+  - why: PR bodies drifted into conversation shorthand ("unit of correctness", "source→store identity match") that a cold reviewer — or anyone else on a shared repo — can't parse; these artifacts outlive the chat and reach people who were never in it
+- Add `docs/self-validating-role-changes.md`: the method behind the QE role fixes — edit the team's own role, then measure the change on fresh throwaway teams running a real task
+  - why: validating a prompt change on isolated fresh instances is how we told a real improvement from a better-sounding one — the same task went 0/3 → 3/3, and the spread across trials is what revealed the cause was dev scoping, not the QE
+  - why: the agent-team optimized its own roles while driving a separate team that was validating code — a reusable loop (change the tool, validate on disposable copies of the tool) worth recording, not leaving in a chat log
+
+## 2026-12-21
+
+- QE standard of evidence: a P0/golden-path claim needs a specific check on EVERY available value — expected established independently (read or derived), both values shown; counts/totals/tallies/self-reports banned
+  - why: measured — QE passed PR #75 on `articles_found=70` matching its own summed feed count (70), never matching one live article to one DB row; a matching total is a coincidence, proof of nothing about which items
+  - why: the model is lazy — it hugs whatever floor a rule sets, so per-feature rules (data rule, UI rule) just relocate the floor; one general "specific value, independently established, shown, every value" closes aggregates, samples-of-one, and tallies at once
+  - why: "10/10 matched" is itself a count no one can re-check, so the reviewer grades evidence (specific + complete) by reproducing one shown value — self-discipline doesn't bind a lazy agent, an external re-check does
+- Reviewer now grades QE evidence quality (specific + complete), not just that a test plan exists; dev handoff must declare the unit of correctness, the full value set, and how each expected value is established
+
 ## 2026-12-20
 
 - Comms: "think in names, write in plain words" added to `roles/_common.md` + project `CLAUDE.md` (deliberately NOT global)
