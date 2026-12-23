@@ -13,7 +13,7 @@ import subprocess
 
 import pytest
 
-from agentteam import herdr, naming, roster, startup
+from agentteam import gitutil, herdr, naming, roster, startup
 
 
 # --- pure naming -------------------------------------------------------------
@@ -102,6 +102,58 @@ def test_is_mode():
     assert naming.is_mode("dev+qe")
     assert naming.is_mode("dev+qe+pm")
     assert not naming.is_mode("dev")
+
+
+# --- clear_stale_worktree safety rails (pure git, no herdr) ------------------
+def _initrepo(path):
+    os.makedirs(path)
+    subprocess.run(["git", "init", "-q", path], check=True)
+    subprocess.run(["git", "-C", path, "config", "user.email", "t@t.t"], check=True)
+    subprocess.run(["git", "-C", path, "config", "user.name", "t"], check=True)
+    subprocess.run(["git", "-C", path, "commit", "-q", "--allow-empty", "-m", "init"],
+                   check=True)
+    return subprocess.run(["git", "-C", path, "rev-parse", "--abbrev-ref", "HEAD"],
+                          capture_output=True, text=True).stdout.strip()
+
+
+def _has_branch(repo, branch):
+    return subprocess.run(["git", "-C", repo, "rev-parse", "--verify", "--quiet", branch],
+                          capture_output=True).returncode == 0
+
+
+def test_clear_stale_clears_empty_orphan_branch(tmp_path):
+    repo = str(tmp_path / "r")
+    base = _initrepo(repo)
+    wt = os.path.join(repo, "worktrees", "dq")
+    subprocess.run(["git", "-C", repo, "worktree", "add", "-q", "-b", "x/dq", wt, base],
+                   check=True)                         # empty branch at base == true orphan
+    assert gitutil.clear_stale_worktree(repo, wt, "x/dq", base) is True
+    assert not os.path.isdir(wt)
+    assert not _has_branch(repo, "x/dq")
+
+
+def test_clear_stale_preserves_branch_with_committed_work(tmp_path):
+    # the reviewer's data-loss case: a branch carrying the Dev's committed work (its
+    # workspace died but the commits survive) must NOT be deleted as if it were orphan.
+    repo = str(tmp_path / "r")
+    base = _initrepo(repo)
+    wt = os.path.join(repo, "worktrees", "dq")
+    subprocess.run(["git", "-C", repo, "worktree", "add", "-q", "-b", "x/dq", wt, base],
+                   check=True)
+    subprocess.run(["git", "-C", wt, "commit", "-q", "--allow-empty", "-m", "precious dev work"],
+                   check=True)
+    with pytest.raises(gitutil.WorktreeHasWork):
+        gitutil.clear_stale_worktree(repo, wt, "x/dq", base)
+    # nothing touched: worktree dir and the branch + its commit both survive
+    assert os.path.isdir(wt)
+    assert _has_branch(repo, "x/dq")
+
+
+def test_clear_stale_refuses_path_outside_worktrees(tmp_path):
+    repo = str(tmp_path / "r")
+    base = _initrepo(repo)
+    with pytest.raises(ValueError):                    # never operate on the main checkout
+        gitutil.clear_stale_worktree(repo, repo, None, base)
 
 
 # --- acceptance (real herdr, no agents) --------------------------------------

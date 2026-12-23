@@ -359,9 +359,18 @@ def ensure_team(repo: str, pfx: str, mode: str, dev_tier: str,
             continue
         # No live member here. A run that died after `git worktree add` but before
         # herdr registered the workspace leaves an orphan worktree+branch that would
-        # make the next create fail (AGE-203) — clear it first.
-        if gitutil.clear_stale_worktree(repo, wt_path, mbranch):
-            print(f"  cleared stale {role} worktree/branch at {wt_path} (orphan from a prior run)")
+        # make the next create fail (AGE-203) — clear it first. But a branch carrying
+        # commits beyond base is the member's committed work (e.g. the Dev's branch
+        # surviving a herdr restart), not an orphan: refuse rather than destroy it.
+        try:
+            if gitutil.clear_stale_worktree(repo, wt_path, mbranch, base):
+                print(f"  cleared stale {role} worktree/branch at {wt_path} (orphan from a prior run)")
+        except gitutil.WorktreeHasWork as e:
+            raise RuntimeError(
+                f"won't rebuild {role}: {e}. The worktree at {wt_path} has no live "
+                f"herdr member but its branch holds committed work. Merge/keep it, then "
+                f"`git -C {repo} worktree remove --force {wt_path} && "
+                f"git -C {repo} branch -D {mbranch}` to clear it, and re-run.") from e
         pane = herdr.worktree_create(repo, base, mbranch, label, path=wt_path)
         if not pane:
             raise RuntimeError(f"could not create {role} worktree")
