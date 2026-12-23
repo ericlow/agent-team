@@ -2,6 +2,12 @@
 
 Newest first, grouped by date (`YYYY-MM-DD`). Each entry is a **what** line (≤120 chars) plus an indented **why** line (≤120 chars).
 
+## 2026-12-23
+
+- CLAUDE.md: define the dev agent's role — drive child teams, diagnose misses, fix the system or repo hints (not the agent)
+  - why: the role was unwritten, so each ephemeral session re-derived its purpose and method instead of starting from it
+  - why: fixes land where they generalise — all-project in roles/, one-off in a project's CLAUDE.md — else shared roles bloat
+
 ## 2026-12-22
 
 - team-dev-qe is robust to leftover worktrees: `ensure_team` clears an orphan `worktrees/<tk>` dir+branch before recreating, and REUSES a path already held by a live herdr member instead of recreating it (AGE-203)
