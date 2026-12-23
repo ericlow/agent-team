@@ -52,8 +52,8 @@ def test_teamkey_caps_length_for_valid_agent_names():
 
 
 def test_mode_roles_reviewer_always_present():
-    assert naming.mode_roles("dev+qe") == ["dev", "qe", "review"]
-    assert naming.mode_roles("dev+qe+pm") == ["dev", "qe", "review", "pm"]
+    assert naming.mode_roles("dev+qe") == ["dev", "qe", "review", "sre"]
+    assert naming.mode_roles("dev+qe+pm") == ["dev", "qe", "review", "pm", "sre"]
 
 
 def test_role_model_dev_is_tier_rest_opus():
@@ -62,6 +62,7 @@ def test_role_model_dev_is_tier_rest_opus():
     assert naming.role_model("qe", "sonnet") == "claude-opus-4-8"
     assert naming.role_model("review", "haiku") == "claude-opus-4-8"
     assert naming.role_model("pm", "sonnet") == "claude-opus-4-8"
+    assert naming.role_model("sre", "sonnet") == "claude-opus-4-8"
 
 
 def test_team_label_branch_member():
@@ -90,7 +91,7 @@ def test_member_branch_and_subdir():
 def test_parse_member_label_roundtrips_and_rejects():
     # round-trips for every role, including named teams (tk uses '-', role uses '_')
     for tk in ("dq", "dqp", "dq-foo"):
-        for role in ("dev", "qe", "review", "pm"):
+        for role in ("dev", "qe", "review", "pm", "sre"):
             assert naming.parse_member_label("AG", naming.member_label("AG", tk, role)) == (tk, role)
     # rejects non-members: wrong prefix, bare prefix, and the pool worker label
     assert naming.parse_member_label("AG", "ZZ_dq") is None
@@ -169,6 +170,7 @@ def test_team_create_idempotent_teardown(monkeypatch, tmp_path):
     monkeypatch.setattr(startup, "await_ready", lambda *a, **k: True)
     monkeypatch.setattr(startup, "claude_trust", lambda *a, **k: None)
     monkeypatch.setattr(startup, "cd_pane", lambda *a, **k: True)
+    monkeypatch.setattr(herdr, "agent_prompt", lambda *a, **k: None)   # SRE self-start kickoff
 
     repo = str(tmp_path / "accrepo")
     os.makedirs(repo)
@@ -188,6 +190,7 @@ def test_team_create_idempotent_teardown(monkeypatch, tmp_path):
         assert os.path.isdir(os.path.join(repo, "worktrees", "dq"))
         assert os.path.isdir(os.path.join(repo, "worktrees", "dq-qe"))
         assert os.path.isdir(os.path.join(repo, "worktrees", "dq-review"))
+        assert os.path.isdir(os.path.join(repo, "worktrees", "dq-sre"))
         # QE's qa/ lives in the QE worktree (its own folder, not the Dev's)
         assert os.path.isfile(os.path.join(repo, "worktrees", "dq-qe", "qa", "CLAUDE.md"))
         # QE planning gate: the test-plan template is seeded, and ONLY the QE is stamped
@@ -206,10 +209,10 @@ def test_team_create_idempotent_teardown(monkeypatch, tmp_path):
         ts = roster.teams(repo, pfx)
         assert len(ts) == 1
         assert ts[0]["teamkey"] == "dq"
-        assert ts[0]["members"] == ["dev", "qe", "review"]
+        assert ts[0]["members"] == ["dev", "qe", "review", "sre"]
         assert ts[0]["branch"] == naming.team_branch(pfx.lower(), "dq")
         # each member is its own linked-worktree workspace under the repo anchor
-        assert {m["role"] for m in roster._team_worktrees(repo, pfx)} == {"dev", "qe", "review"}
+        assert {m["role"] for m in roster._team_worktrees(repo, pfx)} == {"dev", "qe", "review", "sre"}
 
         # idempotent: re-run is a no-op, still exactly one Dev line
         res2 = roster.ensure_team(repo, pfx, "dev+qe", "sonnet")
@@ -217,7 +220,7 @@ def test_team_create_idempotent_teardown(monkeypatch, tmp_path):
         assert sum(1 for x in herdr.workspaces() if x.get("label") == dev_label) == 1
 
         # teardown removes every member worktree + line, and drops the QE's role stamp
-        assert roster.remove_team(repo, pfx, "dq") == ["dev", "qe", "review"]
+        assert roster.remove_team(repo, pfx, "dq") == ["dev", "qe", "review", "sre"]
         assert not (roster._STATE_DIR / qe_ws).exists()
         assert roster.teams(repo, pfx) == []
         assert not os.path.isdir(os.path.join(repo, "worktrees", "dq"))
@@ -242,6 +245,7 @@ def test_team_create_survives_orphan_worktree(monkeypatch, tmp_path):
     monkeypatch.setattr(startup, "await_ready", lambda *a, **k: True)
     monkeypatch.setattr(startup, "claude_trust", lambda *a, **k: None)
     monkeypatch.setattr(startup, "cd_pane", lambda *a, **k: True)
+    monkeypatch.setattr(herdr, "agent_prompt", lambda *a, **k: None)   # SRE self-start kickoff
 
     repo = str(tmp_path / "orphanrepo")
     os.makedirs(repo)
@@ -265,7 +269,7 @@ def test_team_create_survives_orphan_worktree(monkeypatch, tmp_path):
         res = roster.ensure_team(repo, pfx, "dev+qe", "sonnet")
         # it recovered: full team built instead of aborting on the stale path
         assert res["created"] is True
-        assert {m["role"] for m in res["members"]} == {"dev", "qe", "review"}
+        assert {m["role"] for m in res["members"]} == {"dev", "qe", "review", "sre"}
         assert os.path.isdir(os.path.join(repo, "worktrees", "dq"))
         assert os.path.isdir(os.path.join(repo, "worktrees", "dq-qe"))
         assert len(roster.teams(repo, pfx)) == 1
@@ -290,6 +294,7 @@ def test_team_create_restores_partial_live_team(monkeypatch, tmp_path):
     monkeypatch.setattr(startup, "await_ready", lambda *a, **k: True)
     monkeypatch.setattr(startup, "claude_trust", lambda *a, **k: None)
     monkeypatch.setattr(startup, "cd_pane", lambda *a, **k: True)
+    monkeypatch.setattr(herdr, "agent_prompt", lambda *a, **k: None)   # SRE self-start kickoff
 
     repo = str(tmp_path / "partialrepo")
     os.makedirs(repo)

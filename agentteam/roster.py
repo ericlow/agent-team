@@ -274,7 +274,33 @@ def ensure_qe(repo: str, pfx: str, qa_dir: str | None = None) -> bool:
 
 
 # --- teams -------------------------------------------------------------------
-_ROLE_TEMPLATE = {"dev": "developer", "review": "reviewer", "pm": "pm"}
+_ROLE_TEMPLATE = {"dev": "developer", "review": "reviewer", "pm": "pm", "sre": "sre"}
+
+# The SRE is a watcher, not task-driven: it self-starts on spawn and self-paces its
+# own next check (in-agent self-wake via /loop — no external cron, so it is torn
+# down with the agent). ensure_team delivers this once the SRE is interactive.
+_SRE_KICKOFF = (
+    "/loop Begin production monitoring now, per your SRE role. Read "
+    "docs/observability.md, do one baseline production check, record it in "
+    "docs/PRODUCTION-STATUS.md, and report to the Dev ONLY if something is wrong "
+    "(stay silent when healthy). Then self-pace: choose your next interval by "
+    "judgement (~daily by default, tighter after a new feature or incident) and "
+    "re-arm your own wake, doing the real check only when the interval has actually "
+    "elapsed. Do not create an external cron; do not change production."
+)
+
+
+def _link_env(repo: str, dest_dir: str) -> None:
+    """Symlink the main checkout's .env into a member worktree so it can reach the
+    same services (prod DB / creds) the deployed system uses. Best-effort; .env is
+    gitignored so it is never shared across worktrees on its own, and never committed."""
+    try:
+        src = Path(repo) / ".env"
+        dst = Path(dest_dir) / ".env"
+        if src.exists() and not dst.exists():
+            dst.symlink_to(src.resolve())
+    except OSError:
+        pass
 
 
 def _team_context(repo: str, pfx: str, mode: str, tk: str, branch: str,
@@ -285,7 +311,8 @@ def _team_context(repo: str, pfx: str, mode: str, tk: str, branch: str,
     model) learn they are in a self-contained team with no TL."""
     lc = pfx.lower()
     roster = ", ".join(f"{r}=`{naming.member_name(lc, tk, r)}`" for r in roles)
-    topo = "Dev↔QE, Dev↔Reviewer" + (", PM↔all" if "pm" in roles else "")
+    topo = ("Dev↔QE, Dev↔Reviewer" + (", PM↔all" if "pm" in roles else "")
+            + (", SRE→Dev" if "sre" in roles else ""))
     return (
         f"\n\n## Your team (`{tk}`)\n"
         f"You are the **{{ROLE}}** on team `{tk}` (mode {mode}) in {repo}. "
@@ -297,6 +324,9 @@ def _team_context(repo: str, pfx: str, mode: str, tk: str, branch: str,
         f"You see the Dev's commits instantly via shared git history — no push needed "
         f"(`git diff {base}...{branch}` for the review; QE tests the committed/deployed system).\n"
         f"- **PM** (if present): coordinates only; needs no code — generally just a web browser.\n"
+        f"- **SRE** (if present): watches **production** after the Dev hands a feature off; "
+        f"observes with tooling and reports to the Dev only on issues (no alerting). "
+        f"Self-paced; it needs no committed-work signal from the Dev.\n"
         f"Teammates (herdr agent names): {roster}.\n"
         f"Topology: {topo}. There is **no TL** — report to Eric. "
         f"Message a teammate with `herdr agent prompt <name> \"...\"`.\n"
@@ -387,6 +417,8 @@ def ensure_team(repo: str, pfx: str, mode: str, dev_tier: str,
             startup.cd_pane(pane, cwd)
         else:
             rolefile = render_member(role, repo, pfx, tk, ctx)
+        if role == "sre":
+            _link_env(repo, cwd)   # so the SRE can reach the deployed system's services
         startup.claude_trust(cwd)
         # QE planning gate (v1, staged to QE only): stamp the QE's role and install
         # the team-guard hook on its Claude. Other roles are left unstamped/unhooked.
@@ -399,6 +431,17 @@ def ensure_team(repo: str, pfx: str, mode: str, dev_tier: str,
                                   settings_file=settings, skip_permissions=True)
         if role == "dev" and ok:
             startup.await_ready(aname, 120)
+        if role == "sre" and ok:
+            # The SRE self-starts its monitoring loop (unlike the other members, which
+            # boot idle and wait for the driver). Wait until interactive, then kick the
+            # self-paced watch — its schedule lives in-session and dies on teardown.
+            # Best-effort: a failed kickoff must not abort an otherwise-created team
+            # (the SRE role also self-starts on first input, so it can be re-kicked).
+            startup.await_ready(aname, 120)
+            try:
+                herdr.agent_prompt(aname, _SRE_KICKOFF)
+            except herdr.HerdrError:
+                print(f"  ! could not kick {aname}'s monitoring loop — prompt it to start")
         members.append({"role": role, "name": aname, "label": label, "ws": member_ws,
                         "branch": mbranch, "path": wt_path, "ready": ok})
         print(f"  {'started' if ok else 'FAILED '} {aname}  ({role}, {model}) [{label}]")

@@ -137,16 +137,17 @@ def branch_name(pfx_lc: str, tier: str, worker_id: int, ticket: str | None = Non
 
 
 # --- teams -------------------------------------------------------------------
-# A team mode -> (teamkey abbreviation, ordered member roles). The Reviewer is in
-# every team; the Dev is always first (it owns the worktree's root pane).
+# A team mode -> (teamkey abbreviation, ordered member roles). The Reviewer and
+# SRE are in every team; the Dev is always first (it owns the worktree's root pane).
+# The SRE is last — it watches production after the Dev hands a feature off.
 _MODES: dict[str, tuple[str, list[str]]] = {
-    "dev+qe":    ("dq",  ["dev", "qe", "review"]),
-    "dev+qe+pm": ("dqp", ["dev", "qe", "review", "pm"]),
+    "dev+qe":    ("dq",  ["dev", "qe", "review", "sre"]),
+    "dev+qe+pm": ("dqp", ["dev", "qe", "review", "pm", "sre"]),
 }
 
 # Non-dev roles run on Opus (QE upgraded 2026-12-17; Reviewer/PM match the old
-# standing roster). The Dev's model is the chosen tier.
-_ROLE_OPUS = {"qe", "review", "pm"}
+# standing roster; SRE reasons over prod signals). The Dev's model is the chosen tier.
+_ROLE_OPUS = {"qe", "review", "pm", "sre"}
 
 
 def is_mode(mode: str) -> bool:
@@ -203,7 +204,7 @@ def member_name(pfx_lc: str, tk: str, role: str) -> str:
 # sibling worktree on a throwaway branch and read the Dev's COMMITTED work via the
 # shared object store. Role suffix uses '_' while teamkey names use '-', so a label
 # parses back unambiguously (AG_dq-foo_qe -> team 'dq-foo', role 'qe').
-_MEMBER_ROLE_SUFFIXES = ("qe", "review", "pm")
+_MEMBER_ROLE_SUFFIXES = ("qe", "review", "pm", "sre")
 
 
 def member_label(pfx: str, tk: str, role: str) -> str:
