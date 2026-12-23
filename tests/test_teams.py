@@ -226,3 +226,59 @@ def test_team_create_survives_orphan_worktree(monkeypatch, tmp_path):
             if root and os.path.realpath(root) == rr:
                 herdr.worktree_remove(x["workspace_id"])
                 herdr.workspace_close(x["workspace_id"])
+
+
+@pytest.mark.skipif(not herdr.server_running(), reason="herdr server not running")
+def test_team_create_restores_partial_live_team(monkeypatch, tmp_path):
+    # AGE-203 (QE P1 follow-up): idempotency keys off the Dev label, so a team with
+    # the Dev removed but QE/Reviewer still LIVE looks "down" and gets rebuilt. The
+    # live members must be REUSED, not recreated (recreating their path aborts); only
+    # the missing Dev is rebuilt.
+    monkeypatch.setattr(startup, "start_worker", lambda *a, **k: True)
+    monkeypatch.setattr(startup, "await_ready", lambda *a, **k: True)
+    monkeypatch.setattr(startup, "claude_trust", lambda *a, **k: None)
+    monkeypatch.setattr(startup, "cd_pane", lambda *a, **k: True)
+
+    repo = str(tmp_path / "partialrepo")
+    os.makedirs(repo)
+    subprocess.run(["git", "init", "-q", repo], check=True)
+    _git(repo, "config", "user.email", "t@t.t")
+    _git(repo, "config", "user.name", "t")
+    _git(repo, "commit", "-q", "--allow-empty", "-m", "init")
+
+    pfx = roster.resolve_prefix(repo)
+    try:
+        res = roster.ensure_team(repo, pfx, "dev+qe", "sonnet")
+        assert res["created"] is True
+        qe_ws = next(m["ws"] for m in res["members"] if m["role"] == "qe")
+        rev_ws = next(m["ws"] for m in res["members"] if m["role"] == "review")
+
+        # tear down ONLY the Dev member (leaves QE + Reviewer live) — the state a user
+        # hits by closing the Dev pane and re-running to restore it.
+        dev = next(m for m in res["members"] if m["role"] == "dev")
+        herdr.worktree_remove(dev["ws"])
+        subprocess.run(["git", "-C", repo, "worktree", "prune"], capture_output=True, text=True)
+        assert not os.path.isdir(os.path.join(repo, "worktrees", "dq"))
+        assert roster._live_ws_at(repo, os.path.join(repo, "worktrees", "dq-qe"))
+
+        # re-run: must NOT abort — rebuild the Dev, reuse the live QE/Reviewer in place
+        res2 = roster.ensure_team(repo, pfx, "dev+qe", "sonnet")
+        assert res2["created"] is True
+        by_role = {m["role"]: m for m in res2["members"]}
+        assert by_role["dev"].get("reused") is not True          # rebuilt
+        assert by_role["qe"]["reused"] is True                    # reused in place
+        assert by_role["review"]["reused"] is True
+        # the live members were reused, not recreated: same workspace ids
+        assert by_role["qe"]["ws"] == qe_ws
+        assert by_role["review"]["ws"] == rev_ws
+        assert os.path.isdir(os.path.join(repo, "worktrees", "dq"))   # Dev restored
+        assert len(roster.teams(repo, pfx)) == 1
+    finally:
+        roster.remove_team(repo, pfx, "dq")
+        rr = os.path.realpath(repo)
+        for x in herdr.workspaces():
+            wt = x.get("worktree") or {}
+            root = wt.get("repo_root") or wt.get("checkout_path") or ""
+            if root and os.path.realpath(root) == rr:
+                herdr.worktree_remove(x["workspace_id"])
+                herdr.workspace_close(x["workspace_id"])

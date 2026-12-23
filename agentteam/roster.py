@@ -184,16 +184,26 @@ def _pane_of(ws_id: str) -> str:
     return ps[0]["pane_id"] if ps else ""
 
 
-def _live_ws_at(repo: str, path: str) -> bool:
-    """True if a LIVE herdr workspace is bound to the git worktree at `path`. Guards
-    the AGE-203 orphan cleanup: a worktree is only safe to clear and recreate when no
-    live herdr member occupies it (a leftover from a run that died mid-create isn't)."""
+def _bound_ws(repo: str, path: str) -> dict | None:
+    """The LIVE herdr workspace bound to the git worktree at `path`, or None.
+
+    Two uses in ensure_team: a worktree is only safe to clear+recreate when this is
+    None (an orphan from a run that died mid-create is — a live member is not); and
+    when it IS set, that member is already up and must be REUSED, not rebuilt. The
+    latter is the partial-live case QE found (AGE-203): if only the Dev worktree was
+    removed and QE/Reviewer stayed live, idempotency-on-the-Dev-label thought the team
+    was down and recreating the live QE path aborted. Reuse restores only the gaps."""
     target = str(Path(path).resolve())
-    live = {w.get("workspace_id") for w in herdr.workspaces()}
+    live = {w.get("workspace_id"): w for w in herdr.workspaces()}
     for wt in herdr.worktrees(repo):
         if wt.get("path") and str(Path(wt["path"]).resolve()) == target:
-            return wt.get("open_workspace_id") in live
-    return False
+            return live.get(wt.get("open_workspace_id"))
+    return None
+
+
+def _live_ws_at(repo: str, path: str) -> bool:
+    """True if a live herdr member occupies the worktree at `path`."""
+    return _bound_ws(repo, path) is not None
 
 
 def backstop(name: str, tl: str, timeout_ms: int = 1800000) -> None:
@@ -335,12 +345,23 @@ def ensure_team(repo: str, pfx: str, mode: str, dev_tier: str,
         label = naming.member_label(pfx, tk, role)
         mbranch = naming.member_branch(lc, tk, role)
         wt_path = str(Path(repo) / "worktrees" / naming.member_subdir(tk, role))
-        # Idempotency keys off herdr workspaces, but a run that died after `git
-        # worktree add` and before herdr registered the workspace leaves an orphan
-        # worktree+branch that would make the next create fail (AGE-203). Clear it —
-        # but only when no live herdr member is bound to the path.
-        if not _live_ws_at(repo, wt_path) and gitutil.clear_stale_worktree(repo, wt_path, mbranch):
-            print(f"  cleared stale {role} worktree at {wt_path} (orphan from a prior run)")
+        # Idempotency keys off the Dev label, so a partial team (e.g. Dev removed but
+        # QE/Reviewer still live) looks "down" and gets rebuilt. If a live herdr member
+        # already occupies this path, REUSE it — recreating its worktree would abort on
+        # the existing path. So a re-run restores only the genuinely-missing members
+        # (AGE-203, partial-live case).
+        bound = _bound_ws(repo, wt_path)
+        if bound:
+            print(f"  reusing live {role} [{label}] in {bound.get('workspace_id')}")
+            members.append({"role": role, "name": aname, "label": label,
+                            "ws": bound.get("workspace_id"), "branch": mbranch,
+                            "path": wt_path, "ready": True, "reused": True})
+            continue
+        # No live member here. A run that died after `git worktree add` but before
+        # herdr registered the workspace leaves an orphan worktree+branch that would
+        # make the next create fail (AGE-203) — clear it first.
+        if gitutil.clear_stale_worktree(repo, wt_path, mbranch):
+            print(f"  cleared stale {role} worktree/branch at {wt_path} (orphan from a prior run)")
         pane = herdr.worktree_create(repo, base, mbranch, label, path=wt_path)
         if not pane:
             raise RuntimeError(f"could not create {role} worktree")
@@ -426,6 +447,14 @@ def remove_team(repo: str, pfx: str, tk: str) -> list[str]:
         subprocess.run(["git", "-C", repo, "worktree", "prune"], capture_output=True, text=True)
         for b in branches:
             subprocess.run(["git", "-C", repo, "branch", "-D", b], capture_output=True, text=True)
+        # drop the in-tree worktrees/ shell once it's empty (last team torn down) so it
+        # doesn't linger as a stray gitignored dir
+        wt_dir = Path(repo) / "worktrees"
+        try:
+            if wt_dir.is_dir() and not any(wt_dir.iterdir()):
+                wt_dir.rmdir()
+        except OSError:
+            pass
     return sorted(removed)
 
 

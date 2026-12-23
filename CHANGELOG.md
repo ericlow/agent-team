@@ -4,9 +4,11 @@ Newest first, grouped by date (`YYYY-MM-DD`). Each entry is a **what** line (≤
 
 ## 2026-12-22
 
-- team-dev-qe no longer aborts on a leftover worktree: `ensure_team` clears an orphan `worktrees/<tk>` dir+branch before recreating, guarded so a live member is never touched (AGE-203)
+- team-dev-qe is robust to leftover worktrees: `ensure_team` clears an orphan `worktrees/<tk>` dir+branch before recreating, and REUSES a path already held by a live herdr member instead of recreating it (AGE-203)
   - why: a run that died after `git worktree add` but before herdr registered the workspace left the worktree behind; the next create hit `fatal: '<path>' already exists` and the whole command aborted, forcing a manual `git worktree remove` + `git branch -D` to unblock
-  - why: idempotency keyed only off herdr workspaces, which drift out of sync with git worktree state on a mid-create failure — the `_live_ws_at` guard reclaims the orphan only when no herdr member is bound to its path
+  - why: idempotency keys off the Dev label, so a partial team (Dev gone, QE/Reviewer still live) looked "down" and rebuilding recreated the live QE path → same abort in an adjacent state (QE found this); reusing live members restores only the missing ones
+  - why: `_bound_ws` drives both — clear only when no live member is bound (never nuke a running member), reuse when one is — reconciling herdr workspace state with git worktree state, which drift apart on a mid-create failure
+- team-rm removes the empty in-tree `worktrees/` dir once the last team is gone, so it doesn't linger as a stray gitignored shell
 - developer.md: a feature's unit-of-correctness ALWAYS includes its full internal footprint (DB rows, files, state, messages) — not just the user-facing surface — even when the diff only touches presentation; checked by identity over the full set, not a sample
   - why: measured — a 3x repeatability test showed feed→DB identity matching happened in only 1/4 runs; the variance was the DEV scoping the contract to "the header", so QE rigorously tested the links and never claimed (or checked) ingestion
   - why: the QE evidence-discipline fix is robust, but an agent shrinks SCOPE to the cheapest the contract allows — so the scope must be pinned on the dev side, not left to the QE to expand
