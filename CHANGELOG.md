@@ -2,6 +2,11 @@
 
 Newest first, grouped by date (`YYYY-MM-DD`). Each entry is a **what** line (≤120 chars) plus an indented **why** line (≤120 chars).
 
+## 2026-12-24
+
+- roles/sre.md: SRE writes its plan/status/reports in plain language — define terms at first use, one idea per sentence
+  - why: the first real observability.md drifted dense despite `_common`'s plain-writing rule, which is framed for "reports" not the documents the SRE authors
+
 ## 2026-12-23
 
 - Add an opt-in SRE production-monitor (`team-dev-qe --sre`); the Dev now owns post-merge production validation before handoff to it
