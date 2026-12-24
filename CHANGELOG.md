@@ -4,7 +4,7 @@ Newest first, grouped by date (`YYYY-MM-DD`). Each entry is a **what** line (≤
 
 ## 2026-12-23
 
-- Add an SRE production-monitor to every team; the Dev now owns post-merge production validation before handoff to it
+- Add an opt-in SRE production-monitor (`team-dev-qe --sre`); the Dev now owns post-merge production validation before handoff to it
   - why: a merge auto-deployed overnight and prod's first run stormed (300s timeout→3x retry→triple posts), unseen till morning — no role owned the prod watch and "merged+preprod-green" was reported as done
   - why: SRE self-paces an in-agent wake — no external cron to orphan on teardown — reading a per-project `docs/observability.md` the Dev appends to per feature; reports to the Dev only on issues, never alerts
 - CLAUDE.md: define the dev agent's role — drive child teams, diagnose misses, fix the system or repo hints (not the agent)

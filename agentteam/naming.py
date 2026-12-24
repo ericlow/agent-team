@@ -137,12 +137,15 @@ def branch_name(pfx_lc: str, tier: str, worker_id: int, ticket: str | None = Non
 
 
 # --- teams -------------------------------------------------------------------
-# A team mode -> (teamkey abbreviation, ordered member roles). The Reviewer and
-# SRE are in every team; the Dev is always first (it owns the worktree's root pane).
-# The SRE is last — it watches production after the Dev hands a feature off.
+# A team mode -> (teamkey abbreviation, ordered member roles). The Reviewer is in
+# every team; the Dev is always first (it owns the worktree's root pane). The SRE is
+# OPT-IN via the +sre modes (it is a standing Opus agent that watches production after
+# the Dev hands a feature off) — a team only spins one up when it asks for it (--sre).
 _MODES: dict[str, tuple[str, list[str]]] = {
-    "dev+qe":    ("dq",  ["dev", "qe", "review", "sre"]),
-    "dev+qe+pm": ("dqp", ["dev", "qe", "review", "pm", "sre"]),
+    "dev+qe":        ("dq",   ["dev", "qe", "review"]),
+    "dev+qe+pm":     ("dqp",  ["dev", "qe", "review", "pm"]),
+    "dev+qe+sre":    ("dqs",  ["dev", "qe", "review", "sre"]),
+    "dev+qe+pm+sre": ("dqps", ["dev", "qe", "review", "pm", "sre"]),
 }
 
 # Non-dev roles run on Opus (QE upgraded 2026-12-17; Reviewer/PM match the old

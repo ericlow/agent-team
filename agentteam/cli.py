@@ -132,11 +132,22 @@ def _split_name(args: list[str]) -> tuple[str | None, list[str]]:
     return None, args
 
 
+def _split_flag(args: list[str], flag: str):
+    """(present, rest) — consume a boolean flag like --sre if present."""
+    if flag in args:
+        return True, [a for a in args if a != flag]
+    return False, args
+
+
 def _team(mode: str, default_tier: str, usage: str, argv):
-    name, args = _split_name(list(sys.argv[1:] if argv is None else argv))
+    raw = list(sys.argv[1:] if argv is None else argv)
+    sre, raw = _split_flag(raw, "--sre")          # opt-in production-monitor member
+    name, args = _split_name(raw)
     tier = args[0] if args and naming.is_tier(args[0]) else default_tier
     if args and not naming.is_tier(args[0]):
         _die(usage)
+    if sre:
+        mode = mode + "+sre"                      # -> dev+qe+sre / dev+qe+pm+sre
     _opus_note(tier)
     _require_server()
     repo, pfx = _ctx()
@@ -146,12 +157,12 @@ def _team(mode: str, default_tier: str, usage: str, argv):
 
 def team_dev_qe(argv=None):           # dev is the lead here → Opus default
     _team("dev+qe", "opus",
-          'usage: team-dev-qe [opus|sonnet|haiku] [--name <id>]', argv)
+          'usage: team-dev-qe [opus|sonnet|haiku] [--sre] [--name <id>]', argv)
 
 
 def team_pm_dev_qe(argv=None):
     _team("dev+qe+pm", "sonnet",
-          'usage: team-pm-dev-qe [opus|sonnet|haiku] [--name <id>]', argv)
+          'usage: team-pm-dev-qe [opus|sonnet|haiku] [--sre] [--name <id>]', argv)
 
 
 def team_ls(argv=None):
