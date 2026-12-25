@@ -183,6 +183,18 @@ def test_is_git_repo(tmp_path):
     assert gitutil.is_git_repo(repo) is True
 
 
+def test_friendly_herdr_message():
+    # a herdr failure must never reach the user as raw command+JSON: known codes map to
+    # a human line, unknown codes show herdr's message without the envelope.
+    from agentteam import cli
+    lock = herdr.HerdrError(["worktree", "create"], 1,
+        '{"error":{"code":"worktree_operation_in_progress","message":"in progress"}}')
+    assert cli._friendly_herdr(lock) == cli._HERDR_FRIENDLY["worktree_operation_in_progress"]
+    other = herdr.HerdrError(["worktree", "create"], 1,
+        '{"error":{"code":"boom","message":"it broke"}}')
+    assert cli._friendly_herdr(other) == "team operation failed: it broke"
+
+
 # --- acceptance (real herdr, no agents) --------------------------------------
 def _git(repo, *args):
     subprocess.run(["git", "-C", repo, *args], check=True,

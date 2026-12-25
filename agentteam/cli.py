@@ -7,6 +7,7 @@ and turned into a clean message + exit code.
 
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 
@@ -16,6 +17,26 @@ from . import gitutil, herdr, naming, pool, roster
 def _die(msg: str, code: int = 1):
     print(msg, file=sys.stderr)
     raise SystemExit(code)
+
+
+# Known herdr error codes → a human line, so a failure never leaks the raw command+JSON.
+_HERDR_FRIENDLY = {
+    "worktree_operation_in_progress":
+        "another team operation is already in progress for this repo — wait a moment and re-run.",
+}
+
+
+def _friendly_herdr(e: "herdr.HerdrError") -> str:
+    """Turn a herdr failure into a human line: map known codes, else show just herdr's
+    message (dropping the raw command + JSON envelope)."""
+    try:
+        err = (json.loads(e.stderr or "") or {}).get("error", {})
+        code, msg = err.get("code", ""), err.get("message", "")
+    except Exception:
+        code, msg = "", ""
+    if code in _HERDR_FRIENDLY:
+        return _HERDR_FRIENDLY[code]
+    return f"team operation failed: {msg}" if msg else str(e)
 
 
 def _require_server():
@@ -156,8 +177,10 @@ def _team(mode: str, default_tier: str, usage: str, argv):
     repo, pfx = _ctx()
     try:
         res = roster.ensure_team(repo, pfx, mode, tier, name)
-    except (RuntimeError, herdr.HerdrError) as e:
-        _die(str(e))               # clean message + exit 1, not a traceback
+    except herdr.HerdrError as e:  # subclass of RuntimeError — catch it FIRST
+        _die(_friendly_herdr(e))
+    except RuntimeError as e:      # our own guards (no commits / file at path / ...)
+        _die(str(e))
     print(res["teamkey"])
 
 

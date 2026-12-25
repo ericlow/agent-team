@@ -4,6 +4,8 @@ Newest first, grouped by date (`YYYY-MM-DD`). Each entry is a **what** line (≤
 
 ## 2026-12-25
 
+- a herdr failure shows a human line, never raw command+JSON — concurrent-run lock contention maps to "another team operation is in progress; wait and re-run"
+  - why: QE re-verify found the no-raw-JSON fix covered the file-at-path case but not herdr lock contention (`worktree_operation_in_progress`) — same class, different code path
 - team create is all-or-nothing: a member failing mid-create rolls back the agents/worktrees/branches already made, keeping reused ones
   - why: a QE corner-case hunt found a partial failure left a LIVE dev agent + orphan worktree + two dangling branches behind an exit-1 "failure"
 - team commands fail cleanly (not a traceback) on a non-git cwd and on a file where a worktree path should be; team-rm sweeps half-created branch residue
