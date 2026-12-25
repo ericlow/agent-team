@@ -2,6 +2,11 @@
 
 Newest first, grouped by date (`YYYY-MM-DD`). Each entry is a **what** line (≤120 chars) plus an indented **why** line (≤120 chars).
 
+## 2026-12-25
+
+- team commands fail cleanly on a repo with no commits — actionable "make an initial commit" message, not a HerdrError traceback
+  - why: a fresh `git init` has an unborn HEAD, so `git worktree add --base HEAD` died with a raw traceback; starting a team on a brand-new repo is common (hit on Kindle-Dashboard)
+
 ## 2026-12-24
 
 - roles/sre.md: SRE writes its plan/status/reports in plain language — define terms at first use, one idea per sentence

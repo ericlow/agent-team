@@ -354,6 +354,12 @@ def ensure_team(repo: str, pfx: str, mode: str, dev_tier: str,
     shared git object store (no push needed). Returns {teamkey, created,
     [branch, members]}.
     """
+    if not gitutil.has_commits(repo):
+        raise RuntimeError(
+            f"{repo} has no commits yet — team worktrees need a base commit to branch "
+            f"from. Make an initial commit first (e.g. `git -C {repo} add -A && "
+            f"git -C {repo} commit -m init`, or `git -C {repo} commit --allow-empty -m "
+            f"init`), then re-run.")
     tk = naming.teamkey(mode, name)
     dev_label = naming.member_label(pfx, tk, "dev")
     existing = _ws(dev_label, repo)

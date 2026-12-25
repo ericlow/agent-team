@@ -151,7 +151,10 @@ def _team(mode: str, default_tier: str, usage: str, argv):
     _opus_note(tier)
     _require_server()
     repo, pfx = _ctx()
-    res = roster.ensure_team(repo, pfx, mode, tier, name)
+    try:
+        res = roster.ensure_team(repo, pfx, mode, tier, name)
+    except (RuntimeError, herdr.HerdrError) as e:
+        _die(str(e))               # clean message + exit 1, not a traceback
     print(res["teamkey"])
 
 

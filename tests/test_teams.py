@@ -160,6 +160,17 @@ def test_clear_stale_refuses_path_outside_worktrees(tmp_path):
         gitutil.clear_stale_worktree(repo, repo, None, base)
 
 
+def test_ensure_team_rejects_repo_with_no_commits(tmp_path):
+    # A freshly git-init'd repo has an unborn HEAD — ensure_team must fail fast with a
+    # clear, actionable message, not a deep HerdrError from `git worktree add --base HEAD`
+    # ("invalid reference: HEAD"). Fires before any herdr call, so no server needed.
+    repo = str(tmp_path / "empty")
+    os.makedirs(repo)
+    subprocess.run(["git", "init", "-q", repo], check=True)
+    with pytest.raises(RuntimeError, match="no commits"):
+        roster.ensure_team(repo, "ZZ", "dev+qe", "sonnet")
+
+
 # --- acceptance (real herdr, no agents) --------------------------------------
 def _git(repo, *args):
     subprocess.run(["git", "-C", repo, *args], check=True,

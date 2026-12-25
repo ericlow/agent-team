@@ -37,6 +37,13 @@ def base_branch(repo: str) -> str:
     return p.stdout.strip() or "main"
 
 
+def has_commits(repo: str) -> bool:
+    """True if the repo has at least one commit (a resolvable HEAD). A freshly
+    `git init`'d repo has an unborn branch and no HEAD, so there is no base ref to
+    branch a worktree from — `git worktree add` fails with 'invalid reference: HEAD'."""
+    return _git(repo, "rev-parse", "--verify", "--quiet", "HEAD").returncode == 0
+
+
 def git_exclude(repo: str, pattern: str) -> None:
     """Add `pattern` to .git/info/exclude — git's LOCAL, uncommitted ignore. Used
     for the in-tree `worktrees/` dir: a worktree nested inside the project shows as
