@@ -343,6 +343,105 @@ def render_member(role: str, repo: str, pfx: str, tk: str, ctx: str) -> str:
     return str(out)
 
 
+def _rm_empty_worktrees_dir(repo: str) -> None:
+    """Drop the in-tree worktrees/ shell when it's empty (last team gone, or a failed
+    create rolled back)."""
+    wt_dir = Path(repo) / "worktrees"
+    try:
+        if wt_dir.is_dir() and not any(wt_dir.iterdir()):
+            wt_dir.rmdir()
+    except OSError:
+        pass
+
+
+def _prune_member_branches(repo: str, pfx: str, tk: str, base: str | None = None) -> None:
+    """Delete dangling member branches for team `tk` — residue from a half-created or
+    partially-removed team. Skips a branch still checked out in a worktree, or one that
+    carries commits beyond base (the data-loss guard — never destroy committed work)."""
+    lc = pfx.lower()
+    base = base or gitutil.base_branch(repo)
+    checked_out = {wt.get("branch") for wt in herdr.worktrees(repo) if wt.get("branch")}
+    for role in ("dev", "qe", "review", "pm", "sre"):
+        br = naming.member_branch(lc, tk, role)
+        if br in checked_out or not gitutil.branch_exists(repo, br):
+            continue
+        if gitutil.branch_has_work(repo, base, br):
+            continue
+        subprocess.run(["git", "-C", repo, "branch", "-D", br], capture_output=True, text=True)
+
+
+def _create_member(repo: str, pfx: str, lc: str, tk: str, base: str, ctx: str,
+                   dev_tier: str, role: str) -> dict:
+    """Create one team member on its own worktree and start its agent; returns the
+    member dict. Raises on any failure — ensure_team rolls back what was built."""
+    aname = naming.member_name(lc, tk, role)
+    model = naming.role_model(role, dev_tier)
+    label = naming.member_label(pfx, tk, role)
+    mbranch = naming.member_branch(lc, tk, role)
+    wt_path = str(Path(repo) / "worktrees" / naming.member_subdir(tk, role))
+    # Reuse a live member already holding this path (AGE-203 partial-live restore):
+    # recreating its worktree would abort on the existing path.
+    bound = _bound_ws(repo, wt_path)
+    if bound:
+        print(f"  reusing live {role} [{label}] in {bound.get('workspace_id')}")
+        return {"role": role, "name": aname, "label": label,
+                "ws": bound.get("workspace_id"), "branch": mbranch,
+                "path": wt_path, "ready": True, "reused": True}
+    # A pre-existing FILE at the member path can't become a worktree — give an
+    # actionable message instead of leaking herdr's raw worktree_create error.
+    if Path(wt_path).exists() and not Path(wt_path).is_dir():
+        raise RuntimeError(f"a file exists at {wt_path} — remove it (`rm {wt_path}`) and "
+                           f"re-run; the {role} worktree needs that path.")
+    # Clear a true orphan worktree/branch from a died-mid-create run (AGE-203); refuse
+    # if the branch carries committed work rather than destroy it.
+    try:
+        if gitutil.clear_stale_worktree(repo, wt_path, mbranch, base):
+            print(f"  cleared stale {role} worktree/branch at {wt_path} (orphan from a prior run)")
+    except gitutil.WorktreeHasWork as e:
+        raise RuntimeError(
+            f"won't rebuild {role}: {e}. The worktree at {wt_path} has no live "
+            f"herdr member but its branch holds committed work. Merge/keep it, then "
+            f"`git -C {repo} worktree remove --force {wt_path} && "
+            f"git -C {repo} branch -D {mbranch}` to clear it, and re-run.") from e
+    pane = herdr.worktree_create(repo, base, mbranch, label, path=wt_path)
+    if not pane:
+        raise RuntimeError(f"could not create {role} worktree")
+    cwd = str(Path(wt_path) / "qa") if role == "qe" else wt_path
+    rolefile = None
+    if role == "qe":
+        # QE's role is its cwd's CLAUDE.md — build qa/ BEFORE the agent starts, then
+        # cd the worktree-root pane into qa/ so Claude loads the qa/ role.
+        qa = qa_setup(repo, pfx, qa_dir=cwd)
+        cm = Path(qa) / "CLAUDE.md"
+        cm.write_text(cm.read_text() + ctx.replace("{ROLE}", "qe"))
+        startup.cd_pane(pane, cwd)
+    else:
+        rolefile = render_member(role, repo, pfx, tk, ctx)
+    if role == "sre":
+        _link_env(repo, cwd)   # so the SRE can reach the deployed system's services
+    startup.claude_trust(cwd)
+    settings = None
+    member_ws = pane.split(":")[0]
+    if role == "qe":                           # QE planning gate: stamp + install hook
+        _stamp_role(member_ws, "qe")
+        settings = _hook_settings_file()
+    ok = startup.start_worker(aname, pane, model, role_file=rolefile,
+                              settings_file=settings, skip_permissions=True)
+    if role == "dev" and ok:
+        startup.await_ready(aname, 120)
+    if role == "sre" and ok:
+        # The SRE self-starts its monitoring loop (others boot idle). Best-effort: a
+        # failed kickoff must not abort an otherwise-created team.
+        startup.await_ready(aname, 120)
+        try:
+            herdr.agent_prompt(aname, _SRE_KICKOFF)
+        except herdr.HerdrError:
+            print(f"  ! could not kick {aname}'s monitoring loop — prompt it to start")
+    print(f"  {'started' if ok else 'FAILED '} {aname}  ({role}, {model}) [{label}]")
+    return {"role": role, "name": aname, "label": label, "ws": member_ws,
+            "branch": mbranch, "path": wt_path, "ready": ok}
+
+
 def ensure_team(repo: str, pfx: str, mode: str, dev_tier: str,
                 name: str | None = None) -> dict:
     """Create a team: one in-tree herdr worktree PER MEMBER (each nested under the
@@ -371,86 +470,36 @@ def ensure_team(repo: str, pfx: str, mode: str, dev_tier: str,
     lc = pfx.lower()
     branch = naming.team_branch(lc, tk)
     base = gitutil.base_branch(repo)
+    if gitutil.is_detached_head(repo):
+        print(f"⚠ {repo} is at a detached HEAD — the team will branch off the current "
+              f"commit; you are not on a branch.")
+    wt_root = Path(repo) / "worktrees"
+    if wt_root.exists() and not wt_root.is_dir():
+        raise RuntimeError(f"{wt_root} exists but is a file — remove it (`rm {wt_root}`) "
+                           f"and re-run; the team needs that path as a directory.")
 
     gitutil.git_exclude(repo, "worktrees/")   # hide the in-tree worktrees (local, uncommitted)
     ctx = _team_context(repo, pfx, mode, tk, branch, base, roles)
     members = []
-    for role in roles:
-        aname = naming.member_name(lc, tk, role)
-        model = naming.role_model(role, dev_tier)
-        label = naming.member_label(pfx, tk, role)
-        mbranch = naming.member_branch(lc, tk, role)
-        wt_path = str(Path(repo) / "worktrees" / naming.member_subdir(tk, role))
-        # Idempotency keys off the Dev label, so a partial team (e.g. Dev removed but
-        # QE/Reviewer still live) looks "down" and gets rebuilt. If a live herdr member
-        # already occupies this path, REUSE it — recreating its worktree would abort on
-        # the existing path. So a re-run restores only the genuinely-missing members
-        # (AGE-203, partial-live case).
-        bound = _bound_ws(repo, wt_path)
-        if bound:
-            print(f"  reusing live {role} [{label}] in {bound.get('workspace_id')}")
-            members.append({"role": role, "name": aname, "label": label,
-                            "ws": bound.get("workspace_id"), "branch": mbranch,
-                            "path": wt_path, "ready": True, "reused": True})
-            continue
-        # No live member here. A run that died after `git worktree add` but before
-        # herdr registered the workspace leaves an orphan worktree+branch that would
-        # make the next create fail (AGE-203) — clear it first. But a branch carrying
-        # commits beyond base is the member's committed work (e.g. the Dev's branch
-        # surviving a herdr restart), not an orphan: refuse rather than destroy it.
-        try:
-            if gitutil.clear_stale_worktree(repo, wt_path, mbranch, base):
-                print(f"  cleared stale {role} worktree/branch at {wt_path} (orphan from a prior run)")
-        except gitutil.WorktreeHasWork as e:
-            raise RuntimeError(
-                f"won't rebuild {role}: {e}. The worktree at {wt_path} has no live "
-                f"herdr member but its branch holds committed work. Merge/keep it, then "
-                f"`git -C {repo} worktree remove --force {wt_path} && "
-                f"git -C {repo} branch -D {mbranch}` to clear it, and re-run.") from e
-        pane = herdr.worktree_create(repo, base, mbranch, label, path=wt_path)
-        if not pane:
-            raise RuntimeError(f"could not create {role} worktree")
-        cwd = str(Path(wt_path) / "qa") if role == "qe" else wt_path
-        # QE's role is its cwd's CLAUDE.md — build qa/ BEFORE the agent starts, or
-        # herdr opens the pane before the dir exists and the agent blocks.
-        rolefile = None
-        if role == "qe":
-            qa = qa_setup(repo, pfx, qa_dir=cwd)
-            cm = Path(qa) / "CLAUDE.md"
-            cm.write_text(cm.read_text() + ctx.replace("{ROLE}", "qe"))
-            # worktree_create roots the pane at the worktree root; the QE must run
-            # in qa/ so Claude loads the qa/ role, not the repo CLAUDE.md. cd first.
-            startup.cd_pane(pane, cwd)
-        else:
-            rolefile = render_member(role, repo, pfx, tk, ctx)
-        if role == "sre":
-            _link_env(repo, cwd)   # so the SRE can reach the deployed system's services
-        startup.claude_trust(cwd)
-        # QE planning gate (v1, staged to QE only): stamp the QE's role and install
-        # the team-guard hook on its Claude. Other roles are left unstamped/unhooked.
-        settings = None
-        member_ws = pane.split(":")[0]
-        if role == "qe":
-            _stamp_role(member_ws, "qe")
-            settings = _hook_settings_file()
-        ok = startup.start_worker(aname, pane, model, role_file=rolefile,
-                                  settings_file=settings, skip_permissions=True)
-        if role == "dev" and ok:
-            startup.await_ready(aname, 120)
-        if role == "sre" and ok:
-            # The SRE self-starts its monitoring loop (unlike the other members, which
-            # boot idle and wait for the driver). Wait until interactive, then kick the
-            # self-paced watch — its schedule lives in-session and dies on teardown.
-            # Best-effort: a failed kickoff must not abort an otherwise-created team
-            # (the SRE role also self-starts on first input, so it can be re-kicked).
-            startup.await_ready(aname, 120)
+    try:
+        for role in roles:
+            members.append(_create_member(repo, pfx, lc, tk, base, ctx, dev_tier, role))
+    except Exception:
+        # All-or-nothing: never leave a half-created team (especially a live agent)
+        # behind under a failed create. Tear down the members THIS call created (keep any
+        # pre-existing REUSED ones — we didn't build those), prune the now-dangling member
+        # branches (incl. the one the failed member half-created), drop an empty worktrees/.
+        for m in members:
+            if m.get("reused"):
+                continue
             try:
-                herdr.agent_prompt(aname, _SRE_KICKOFF)
-            except herdr.HerdrError:
-                print(f"  ! could not kick {aname}'s monitoring loop — prompt it to start")
-        members.append({"role": role, "name": aname, "label": label, "ws": member_ws,
-                        "branch": mbranch, "path": wt_path, "ready": ok})
-        print(f"  {'started' if ok else 'FAILED '} {aname}  ({role}, {model}) [{label}]")
+                herdr.worktree_remove(m["ws"])
+            except Exception:
+                pass
+        subprocess.run(["git", "-C", repo, "worktree", "prune"], capture_output=True, text=True)
+        _prune_member_branches(repo, pfx, tk, base)
+        _rm_empty_worktrees_dir(repo)
+        raise
     return {"teamkey": tk, "created": True, "branch": branch, "members": members}
 
 
@@ -505,14 +554,11 @@ def remove_team(repo: str, pfx: str, tk: str) -> list[str]:
         subprocess.run(["git", "-C", repo, "worktree", "prune"], capture_output=True, text=True)
         for b in branches:
             subprocess.run(["git", "-C", repo, "branch", "-D", b], capture_output=True, text=True)
-        # drop the in-tree worktrees/ shell once it's empty (last team torn down) so it
-        # doesn't linger as a stray gitignored dir
-        wt_dir = Path(repo) / "worktrees"
-        try:
-            if wt_dir.is_dir() and not any(wt_dir.iterdir()):
-                wt_dir.rmdir()
-        except OSError:
-            pass
+        # Also sweep any dangling member branch with no live worktree — residue from a
+        # half-created team (a member slot that got a branch but no live agent). Without
+        # this, team-rm leaves e.g. <pfx>/dq-qe behind after a partial create.
+        _prune_member_branches(repo, pfx, tk, base=None)
+        _rm_empty_worktrees_dir(repo)          # drop the empty worktrees/ shell
     return sorted(removed)
 
 

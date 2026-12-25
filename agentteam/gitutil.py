@@ -24,6 +24,19 @@ def repo_root(cwd: str | None = None) -> str:
     return p.stdout.strip() if p.returncode == 0 and p.stdout.strip() else cwd
 
 
+def is_git_repo(cwd: str | None = None) -> bool:
+    """True if `cwd` is inside a git work tree. `repo_root` returns cwd unchanged for a
+    non-git dir, so callers that then reach herdr/git must check this and fail cleanly."""
+    cwd = cwd or os.getcwd()
+    return _git(cwd, "rev-parse", "--is-inside-work-tree").returncode == 0
+
+
+def is_detached_head(repo: str) -> bool:
+    """True if HEAD is detached (not on a branch). A team can still be built off the
+    current commit, but the user isn't on a branch — worth a heads-up."""
+    return _git(repo, "symbolic-ref", "--quiet", "HEAD").returncode != 0
+
+
 def base_branch(repo: str) -> str:
     """Default branch: origin/HEAD if known, else main/master if present, else
     the current branch. Mirrors hh_base_branch."""
@@ -82,6 +95,17 @@ def _branch_has_work(repo: str, base: str, branch: str) -> bool:
     if p.returncode != 0:
         return True                           # couldn't compare → treat as precious
     return p.stdout.strip() not in ("", "0")
+
+
+def branch_exists(repo: str, branch: str) -> bool:
+    """True if a local branch `branch` exists."""
+    return _git(repo, "show-ref", "--verify", "--quiet", f"refs/heads/{branch}").returncode == 0
+
+
+def branch_has_work(repo: str, base: str, branch: str) -> bool:
+    """Public: does `branch` carry commits beyond `base`? Used by callers pruning
+    dangling team branches so they never delete committed work (data-loss guard)."""
+    return _branch_has_work(repo, base, branch)
 
 
 def clear_stale_worktree(repo: str, path: str, branch: str | None = None,

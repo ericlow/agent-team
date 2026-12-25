@@ -24,6 +24,9 @@ def _require_server():
 
 
 def _ctx():
+    if not gitutil.is_git_repo():
+        _die("not a git repo — cd into a git repo first (or run `git init` and make a "
+             "commit). Team commands operate on the current directory's repo.")
     repo = gitutil.repo_root()
     return repo, roster.resolve_prefix(repo)   # bumps on cross-repo prefix collision
 

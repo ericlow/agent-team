@@ -171,6 +171,18 @@ def test_ensure_team_rejects_repo_with_no_commits(tmp_path):
         roster.ensure_team(repo, "ZZ", "dev+qe", "sonnet")
 
 
+def test_is_git_repo(tmp_path):
+    # a plain dir is not a repo (so team commands fail cleanly instead of tracebacking
+    # on the first herdr/git call); a git-init'd dir is.
+    nongit = str(tmp_path / "plain")
+    os.makedirs(nongit)
+    assert gitutil.is_git_repo(nongit) is False
+    repo = str(tmp_path / "r")
+    os.makedirs(repo)
+    subprocess.run(["git", "init", "-q", repo], check=True)
+    assert gitutil.is_git_repo(repo) is True
+
+
 # --- acceptance (real herdr, no agents) --------------------------------------
 def _git(repo, *args):
     subprocess.run(["git", "-C", repo, *args], check=True,
@@ -277,6 +289,48 @@ def test_team_dev_qe_sre_adds_opt_in_sre_member(monkeypatch, tmp_path):
         assert roster.remove_team(repo, pfx, "dqs") == ["dev", "qe", "review", "sre"]
         assert roster.teams(repo, pfx) == []
     finally:
+        rr = os.path.realpath(repo)
+        for x in herdr.workspaces():
+            wt = x.get("worktree") or {}
+            root = wt.get("repo_root") or wt.get("checkout_path") or ""
+            if root and os.path.realpath(root) == rr:
+                herdr.worktree_remove(x["workspace_id"])
+                herdr.workspace_close(x["workspace_id"])
+
+
+@pytest.mark.skipif(not herdr.server_running(), reason="herdr server not running")
+def test_ensure_team_rolls_back_on_partial_failure(monkeypatch, tmp_path):
+    # All-or-nothing: a member failing mid-create must leave NOTHING — no live agent, no
+    # worktree, no dangling branch. Force the qe member to fail by pre-placing a FILE at
+    # its worktree path; the dev was already created and must be rolled back.
+    monkeypatch.setattr(startup, "start_worker", lambda *a, **k: True)
+    monkeypatch.setattr(startup, "await_ready", lambda *a, **k: True)
+    monkeypatch.setattr(startup, "claude_trust", lambda *a, **k: None)
+    monkeypatch.setattr(startup, "cd_pane", lambda *a, **k: True)
+    monkeypatch.setattr(herdr, "agent_prompt", lambda *a, **k: None)
+
+    repo = str(tmp_path / "rbrepo")
+    os.makedirs(repo)
+    subprocess.run(["git", "init", "-q", repo], check=True)
+    _git(repo, "config", "user.email", "t@t.t")
+    _git(repo, "config", "user.name", "t")
+    _git(repo, "commit", "-q", "--allow-empty", "-m", "init")
+    pfx = roster.resolve_prefix(repo)
+    os.makedirs(os.path.join(repo, "worktrees"), exist_ok=True)
+    with open(os.path.join(repo, "worktrees", "dq-qe"), "w") as f:
+        f.write("not a dir\n")                 # qe's slot is a FILE -> qe create fails
+    try:
+        with pytest.raises(RuntimeError):
+            roster.ensure_team(repo, pfx, "dev+qe", "sonnet")
+        # rolled back: no team, no dev worktree, no dangling dev/qe member branches
+        assert roster.teams(repo, pfx) == []
+        assert not os.path.isdir(os.path.join(repo, "worktrees", "dq"))
+        assert not _has_branch(repo, naming.member_branch(pfx.lower(), "dq", "dev"))
+        assert not _has_branch(repo, naming.member_branch(pfx.lower(), "dq", "qe"))
+        # the user's pre-existing file is left untouched
+        assert os.path.isfile(os.path.join(repo, "worktrees", "dq-qe"))
+    finally:
+        roster.remove_team(repo, pfx, "dq")
         rr = os.path.realpath(repo)
         for x in herdr.workspaces():
             wt = x.get("worktree") or {}

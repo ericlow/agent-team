@@ -4,6 +4,10 @@ Newest first, grouped by date (`YYYY-MM-DD`). Each entry is a **what** line (≤
 
 ## 2026-12-25
 
+- team create is all-or-nothing: a member failing mid-create rolls back the agents/worktrees/branches already made, keeping reused ones
+  - why: a QE corner-case hunt found a partial failure left a LIVE dev agent + orphan worktree + two dangling branches behind an exit-1 "failure"
+- team commands fail cleanly (not a traceback) on a non-git cwd and on a file where a worktree path should be; team-rm sweeps half-created branch residue
+  - why: same QE hunt — non-git cwd tracebacked (herdr ran before any guard); a file at the worktree path leaked raw herdr JSON; team-rm left a dangling member branch
 - team commands fail cleanly on a repo with no commits — actionable "make an initial commit" message, not a HerdrError traceback
   - why: a fresh `git init` has an unborn HEAD, so `git worktree add --base HEAD` died with a raw traceback; starting a team on a brand-new repo is common (hit on Kindle-Dashboard)
 
