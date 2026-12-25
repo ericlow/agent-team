@@ -4,6 +4,8 @@ Newest first, grouped by date (`YYYY-MM-DD`). Each entry is a **what** line (≤
 
 ## 2026-12-25
 
+- CLAUDE.md: testing agent-team (esp. a QE hunt on team-dev-qe) must tear down every herdr team/agent/window it spawns — project-specific, not in roles/qe.md
+  - why: the QE's corner-case hunt left ~13 throwaway /tmp team windows in shared herdr; this cleanup is unique to agent-team (its system-under-test IS herdr agents), so it doesn't belong in the shared QE role every ordinary-app team inherits
 - a herdr failure shows a human line, never raw command+JSON — concurrent-run lock contention maps to "another team operation is in progress; wait and re-run"
   - why: QE re-verify found the no-raw-JSON fix covered the file-at-path case but not herdr lock contention (`worktree_operation_in_progress`) — same class, different code path
 - team create is all-or-nothing: a member failing mid-create rolls back the agents/worktrees/branches already made, keeping reused ones
