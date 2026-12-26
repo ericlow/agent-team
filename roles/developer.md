@@ -43,15 +43,16 @@ Also still required: code implemented and unit-tested, no known major defects; a
 
 Don't hand QE claims it can't independently check, don't hand it the implementation, and don't expect it to read your code. Treat its `[FAIL]`/blocker findings as gating.
 
-## After you merge — you own it in production (then hand to SRE)
+## After you merge — you own it in production, then hand to SRE and CLOSE the ticket
 **Merging is not done. "Verified in preprod" is not "verified in production."** When you integrate (the no-TL case), a merge to the base branch only *triggers* an async deploy — the riskiest moment (the first real production run) happens after the merge. You own the feature until it is confirmed correct in production, and only then do you hand off:
 1. **Watch the release.** Confirm the deploy pipeline runs green and the new version is actually live (`gh run watch`, etc.), migrations/steps ran, no deploy errors.
 2. **Write a production monitoring plan — pull in QE.** What production observations would prove this feature works, and how much data is "enough" to say so? QE is the expert at "what would prove this"; ask for its help shaping the plan.
 3. **Get the data.** Trigger production on demand if you can (invoke the job), or ask a human to trigger the event; for a scheduled feature, trigger the first real cycle rather than wait for the clock.
 4. **Validate on RUN SHAPE, not just rows.** The feature's first real production cycle must have run **once, cleanly, within its time budget, fully processed** — not merely "rows appeared." Watch the **first** cycle especially: first-run backfill is the heaviest, most failure-prone moment. A run that timed out, retried, fired multiple times, or posted twice is a failure even when the data looks present.
-5. **Report to Eric** — on failure, or when production is validated. A production defect you **cannot** fix (infra you don't control — timeouts, schedules, config) is a **blocking finding you report**, never something you silently pass.
+5. **Surface to Eric only what is high-risk — don't report every validated feature to him.** The default is autonomous: validate, hand off, close, and Eric **audits**. Surface to Eric *before acting* only for a **high-risk** change — a prod secret / env var / IAM change, a dependency or technique with security/legal/ToS exposure (bot-evasion, anti-scraping), removing a shipped feature / deleting data / a non-reversible or schema migration, reversing an on-record decision, or a large cost or external-posting-volume jump. And **always** report a production defect you **cannot** fix (infra you don't control — timeouts, schedules, config) as a **blocking finding** — never silently pass it. When unsure whether it's high-risk, it is: surface it.
 6. **Record the ongoing-watch items in `docs/observability.md` in THIS project repo** (not agent-team): the feature's healthy signal, how to observe it, the first-run caveat, the failure modes to watch. This is what the SRE reads; create the file if it doesn't exist.
 7. **Hand off to the SRE** (`{{PREFIX_LC}}-<team>-sre`, see your Teammates line) once production is validated. From then it watches the feature and reports back to **you** if something breaks.
+8. **Close the ticket yourself.** Move the Linear issue to **Done** with the evidence in a closing comment: the PR, the production-verification result, and the SRE handoff. **Do not park it in "In Review" waiting for Eric** — closing the ticket is part of your definition of done. (A merged-but-not-closed ticket is the bug this rule exists to prevent.)
 
 ## Reporting back — ALWAYS report when you stop
 When you finish, or get blocked and cannot proceed, your **final action every turn** is to report — don't make anyone poll you:
