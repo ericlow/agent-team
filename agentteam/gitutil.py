@@ -31,6 +31,19 @@ def is_git_repo(cwd: str | None = None) -> bool:
     return _git(cwd, "rev-parse", "--is-inside-work-tree").returncode == 0
 
 
+def main_repo_root(cwd: str | None = None) -> str:
+    """The MAIN working tree of the repo, even when `cwd` is inside a linked worktree
+    (a team member runs team-add from worktrees/<tk>-qe/qa). `git worktree list` lists
+    the main worktree first. Falls back to repo_root for a plain (non-worktree) repo."""
+    cwd = cwd or os.getcwd()
+    p = _git(cwd, "worktree", "list", "--porcelain")
+    if p.returncode == 0:
+        for line in p.stdout.splitlines():
+            if line.startswith("worktree "):
+                return line[len("worktree "):].strip()
+    return repo_root(cwd)
+
+
 def is_detached_head(repo: str) -> bool:
     """True if HEAD is detached (not on a branch). A team can still be built off the
     current commit, but the user isn't on a branch — worth a heads-up."""

@@ -25,6 +25,7 @@ team-dev-qe    = "agentteam.cli:team_dev_qe"
 team-pm-dev-qe = "agentteam.cli:team_pm_dev_qe"
 team-ls        = "agentteam.cli:team_ls"
 team-rm        = "agentteam.cli:team_rm"
+team-add       = "agentteam.cli:team_add"
 
 [tool.pytest.ini_options]
 # Only collect the real suite. Teams place in-tree worktrees under worktrees/,

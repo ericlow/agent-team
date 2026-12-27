@@ -194,6 +194,46 @@ def team_pm_dev_qe(argv=None):
           'usage: team-pm-dev-qe [opus|sonnet|haiku] [--sre] [--name <id>]', argv)
 
 
+def team_add(argv=None):
+    """Add a fresh (clean-context) member of an existing role to a running team.
+    Infers the team from the caller's worktree (a member running it adds to its own
+    team), or falls back to the repo's sole team, or an explicit --team <teamkey>."""
+    usage = "usage: team-add <dev|qe|review|pm|sre> [opus|sonnet|haiku] [--team <teamkey>]"
+    args = list(sys.argv[1:] if argv is None else argv)
+    team = None
+    if "--team" in args:
+        i = args.index("--team")
+        team = args[i + 1] if i + 1 < len(args) else None
+        args = args[:i] + args[i + 2:]
+    if not args or not naming.is_base_role(args[0]):
+        _die(usage)
+    base = args[0]
+    tier = args[1] if len(args) > 1 and naming.is_tier(args[1]) else "sonnet"
+    _opus_note(tier)
+    _require_server()
+    if not gitutil.is_git_repo():
+        _die("not a git repo — run team-add from inside a repo that already has a team.")
+    repo = gitutil.main_repo_root()            # resolve the main checkout from a member's worktree
+    pfx = roster.resolve_prefix(repo)
+    if team is None:
+        team = roster.team_of_path(repo, pfx, str(Path.cwd()))   # infer from the caller's worktree
+    if team is None:
+        ts = roster.teams(repo, pfx)
+        if len(ts) == 1:
+            team = ts[0]["teamkey"]
+        else:
+            names = ", ".join(t["teamkey"] for t in ts) or "none"
+            _die("could not tell which team — run from inside a team member's worktree, or pass "
+                 f"--team <teamkey>. teams on this repo: {names}.")
+    try:
+        m = roster.add_member(repo, pfx, team, base, tier)
+    except herdr.HerdrError as e:
+        _die(_friendly_herdr(e))
+    except RuntimeError as e:
+        _die(str(e))
+    print(f"added {m['name']} (role {m['role']}) to team {team}")
+
+
 def team_ls(argv=None):
     _require_server()
     repo, pfx = _ctx()

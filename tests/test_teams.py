@@ -102,6 +102,31 @@ def test_parse_member_label_roundtrips_and_rejects():
     assert naming.parse_member_label("AG", "AG_dev-Opus-2") is None
 
 
+def test_base_role_and_next_member_role():
+    assert naming.base_role("dev2") == "dev"
+    assert naming.base_role("qe") == "qe"
+    assert naming.base_role("review3") == "review"
+    assert naming.next_member_role(["dev", "qe", "review"], "dev") == "dev2"
+    assert naming.next_member_role(["dev", "dev2", "qe"], "dev") == "dev3"
+    assert naming.next_member_role(["dev", "qe", "review"], "sre") == "sre"   # role team lacks -> bare
+    assert naming.is_base_role("sre") and not naming.is_base_role("dev2")
+
+
+def test_role_model_duplicate_keys_off_base():
+    assert naming.role_model("dev2", "sonnet") == "claude-sonnet-4-6"         # 2nd dev takes the tier
+    assert naming.role_model("qe2", "sonnet") == "claude-opus-4-8"            # 2nd qe still Opus
+
+
+def test_member_naming_and_parse_for_duplicates():
+    assert naming.member_label("AG", "dq", "dev2") == "AG_dq_dev2"
+    assert naming.member_branch("ag", "dq", "dev2") == "ag/dq-dev2"
+    assert naming.member_subdir("dq", "dev2") == "dq-dev2"
+    for tk in ("dq", "dq-foo"):
+        for role in ("dev", "dev2", "qe", "qe2", "review", "sre"):
+            assert naming.parse_member_label("AG", naming.member_label("AG", tk, role)) == (tk, role)
+    assert naming.parse_member_label("AG", "AG_dev-Opus-2") is None           # pool worker still rejected
+
+
 def test_is_mode():
     assert naming.is_mode("dev+qe")
     assert naming.is_mode("dev+qe+pm")
@@ -343,6 +368,44 @@ def test_ensure_team_rolls_back_on_partial_failure(monkeypatch, tmp_path):
         assert os.path.isfile(os.path.join(repo, "worktrees", "dq-qe"))
     finally:
         roster.remove_team(repo, pfx, "dq")
+        rr = os.path.realpath(repo)
+        for x in herdr.workspaces():
+            wt = x.get("worktree") or {}
+            root = wt.get("repo_root") or wt.get("checkout_path") or ""
+            if root and os.path.realpath(root) == rr:
+                herdr.worktree_remove(x["workspace_id"])
+                herdr.workspace_close(x["workspace_id"])
+
+
+@pytest.mark.skipif(not herdr.server_running(), reason="herdr server not running")
+def test_team_add_member(monkeypatch, tmp_path):
+    # Add a fresh member to a running team: a duplicate role is numbered (dev -> dev2),
+    # a role the team lacks is added bare (sre); teardown removes them all.
+    monkeypatch.setattr(startup, "start_worker", lambda *a, **k: True)
+    monkeypatch.setattr(startup, "await_ready", lambda *a, **k: True)
+    monkeypatch.setattr(startup, "claude_trust", lambda *a, **k: None)
+    monkeypatch.setattr(startup, "cd_pane", lambda *a, **k: True)
+    monkeypatch.setattr(herdr, "agent_prompt", lambda *a, **k: None)
+
+    repo = str(tmp_path / "addrepo")
+    os.makedirs(repo)
+    subprocess.run(["git", "init", "-q", repo], check=True)
+    _git(repo, "config", "user.email", "t@t.t")
+    _git(repo, "config", "user.name", "t")
+    _git(repo, "commit", "-q", "--allow-empty", "-m", "init")
+    pfx = roster.resolve_prefix(repo)
+    try:
+        roster.ensure_team(repo, pfx, "dev+qe", "sonnet")
+        m = roster.add_member(repo, pfx, "dq", "dev", "sonnet")       # duplicate -> dev2
+        assert m["role"] == "dev2"
+        assert os.path.isdir(os.path.join(repo, "worktrees", "dq-dev2"))
+        assert roster.teams(repo, pfx)[0]["members"] == ["dev", "dev2", "qe", "review"]
+        m2 = roster.add_member(repo, pfx, "dq", "sre", "sonnet")      # role the team lacks -> bare
+        assert m2["role"] == "sre"
+        assert roster.teams(repo, pfx)[0]["members"] == ["dev", "dev2", "qe", "review", "sre"]
+        assert roster.remove_team(repo, pfx, "dq") == ["dev", "dev2", "qe", "review", "sre"]
+        assert roster.teams(repo, pfx) == []
+    finally:
         rr = os.path.realpath(repo)
         for x in herdr.workspaces():
             wt = x.get("worktree") or {}

@@ -336,7 +336,7 @@ def _team_context(repo: str, pfx: str, mode: str, tk: str, branch: str,
 def render_member(role: str, repo: str, pfx: str, tk: str, ctx: str) -> str:
     """Render a member's role template + the team-context block to a per-team
     rendered file, returned for --append-system-prompt-file."""
-    src = _fill(_common() + "\n\n" + (ROLES_DIR / f"{_ROLE_TEMPLATE[role]}.md").read_text(), repo, pfx)
+    src = _fill(_common() + "\n\n" + (ROLES_DIR / f"{_ROLE_TEMPLATE[naming.base_role(role)]}.md").read_text(), repo, pfx)
     RENDERED_DIR.mkdir(parents=True, exist_ok=True)
     out = RENDERED_DIR / f"{pfx}-{tk}-{role}.md"
     out.write_text(src + ctx.replace("{ROLE}", role))
@@ -379,6 +379,7 @@ def _create_member(repo: str, pfx: str, lc: str, tk: str, base: str, ctx: str,
     label = naming.member_label(pfx, tk, role)
     mbranch = naming.member_branch(lc, tk, role)
     wt_path = str(Path(repo) / "worktrees" / naming.member_subdir(tk, role))
+    br = naming.base_role(role)                # 'dev2'->'dev', 'qe2'->'qe': drives behaviour
     # Reuse a live member already holding this path (AGE-203 partial-live restore):
     # recreating its worktree would abort on the existing path.
     bound = _bound_ws(repo, wt_path)
@@ -406,30 +407,30 @@ def _create_member(repo: str, pfx: str, lc: str, tk: str, base: str, ctx: str,
     pane = herdr.worktree_create(repo, base, mbranch, label, path=wt_path)
     if not pane:
         raise RuntimeError(f"could not create {role} worktree")
-    cwd = str(Path(wt_path) / "qa") if role == "qe" else wt_path
+    cwd = str(Path(wt_path) / "qa") if br == "qe" else wt_path
     rolefile = None
-    if role == "qe":
+    if br == "qe":
         # QE's role is its cwd's CLAUDE.md — build qa/ BEFORE the agent starts, then
         # cd the worktree-root pane into qa/ so Claude loads the qa/ role.
         qa = qa_setup(repo, pfx, qa_dir=cwd)
         cm = Path(qa) / "CLAUDE.md"
-        cm.write_text(cm.read_text() + ctx.replace("{ROLE}", "qe"))
+        cm.write_text(cm.read_text() + ctx.replace("{ROLE}", role))
         startup.cd_pane(pane, cwd)
     else:
         rolefile = render_member(role, repo, pfx, tk, ctx)
-    if role == "sre":
+    if br == "sre":
         _link_env(repo, cwd)   # so the SRE can reach the deployed system's services
     startup.claude_trust(cwd)
     settings = None
     member_ws = pane.split(":")[0]
-    if role == "qe":                           # QE planning gate: stamp + install hook
+    if br == "qe":                             # QE planning gate: stamp + install hook
         _stamp_role(member_ws, "qe")
         settings = _hook_settings_file()
     ok = startup.start_worker(aname, pane, model, role_file=rolefile,
                               settings_file=settings, skip_permissions=True)
-    if role == "dev" and ok:
+    if br == "dev" and ok:
         startup.await_ready(aname, 120)
-    if role == "sre" and ok:
+    if br == "sre" and ok:
         # The SRE self-starts its monitoring loop (others boot idle). Best-effort: a
         # failed kickoff must not abort an otherwise-created team.
         startup.await_ready(aname, 120)
@@ -560,6 +561,63 @@ def remove_team(repo: str, pfx: str, tk: str) -> list[str]:
         _prune_member_branches(repo, pfx, tk, base=None)
         _rm_empty_worktrees_dir(repo)          # drop the empty worktrees/ shell
     return sorted(removed)
+
+
+def team_of_path(repo: str, pfx: str, path: str) -> str | None:
+    """The teamkey whose member worktree contains `path` — so a member running team-add
+    from inside its own worktree is placed on its own team. None if not inside one."""
+    p = str(Path(path).resolve())
+    for m in _team_worktrees(repo, pfx):
+        wp = m.get("path")
+        if not wp:
+            continue
+        wp = str(Path(wp).resolve())
+        if p == wp or p.startswith(wp + "/"):
+            return m["tk"]
+    return None
+
+
+def _announce_member(repo: str, pfx: str, tk: str, m: dict, prior_roles: list[str]) -> None:
+    """Tell the existing members a teammate joined (their own prompts still list the old
+    roster, so a note keeps them coordinating). Best-effort."""
+    lc = pfx.lower()
+    note = (f"[team-add] A new teammate joined team {tk}: {m['name']} (role {m['role']}), "
+            f"with a clean context. Loop it in as needed.")
+    for r in prior_roles:
+        try:
+            herdr.agent_prompt(naming.member_name(lc, tk, r), note)
+        except herdr.HerdrError:
+            pass
+
+
+def add_member(repo: str, pfx: str, tk: str, base: str, dev_tier: str) -> dict:
+    """Add a fresh (clean-context) member of base role `base` to the EXISTING team `tk`.
+    A duplicate of a role already present gets a numbered role (dev -> dev2); a role the
+    team lacks is added bare. The new agent starts with no prior context; existing members
+    are notified it joined. Returns the member dict."""
+    team = next((t for t in teams(repo, pfx) if t["teamkey"] == tk), None)
+    if not team:
+        raise RuntimeError(f"no team '{tk}' for {pfx} in {repo} — see team-ls.")
+    prior_roles = team["members"]                           # current role strings
+    role = naming.next_member_role(prior_roles, base)       # dev -> dev2 (or bare base)
+    all_roles = prior_roles + [role]
+    branch = naming.team_branch(pfx.lower(), tk)
+    base_br = gitutil.base_branch(repo)
+    gitutil.git_exclude(repo, "worktrees/")
+    mode_disp = "+".join(sorted({naming.base_role(r) for r in all_roles}))
+    ctx = _team_context(repo, pfx, mode_disp, tk, branch, base_br, all_roles)
+    try:
+        m = _create_member(repo, pfx, pfx.lower(), tk, base_br, ctx, dev_tier, role)
+    except Exception:
+        # roll back just this member's residue (a branch it half-created), like ensure_team
+        subprocess.run(["git", "-C", repo, "worktree", "prune"], capture_output=True, text=True)
+        mb = naming.member_branch(pfx.lower(), tk, role)
+        if gitutil.branch_exists(repo, mb) and not gitutil.branch_has_work(repo, base_br, mb):
+            subprocess.run(["git", "-C", repo, "branch", "-D", mb], capture_output=True, text=True)
+        _rm_empty_worktrees_dir(repo)
+        raise
+    _announce_member(repo, pfx, tk, m, prior_roles)
+    return m
 
 
 def spawn_worker(repo: str, pfx: str, tier: str, task: str | None = None,
