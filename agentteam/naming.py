@@ -162,9 +162,38 @@ def mode_roles(mode: str) -> list[str]:
     return list(_MODES[mode][1])
 
 
+_BASE_ROLES = ("dev", "qe", "review", "pm", "sre")
+
+
+def is_base_role(role: str) -> bool:
+    """True if `role` is a base team role that team-add can add (dev/qe/review/pm/sre)."""
+    return role in _BASE_ROLES
+
+
+def base_role(role: str) -> str:
+    """A role without its duplicate-suffix number: 'dev2' -> 'dev', 'qe' -> 'qe'. The base
+    drives model tier, role template and QE/SRE special-casing; the full role (with the
+    number) drives the member's unique label / branch / worktree / agent name."""
+    return re.sub(r"\d+$", "", role)
+
+
 def role_model(role: str, dev_tier: str) -> str:
-    """Model id for a team member: the chosen tier for the Dev, Opus for the rest."""
-    return tier_model("opus") if role in _ROLE_OPUS else tier_model(dev_tier)
+    """Model id for a team member: the chosen tier for the Dev, Opus for the rest. Keys
+    off the BASE role, so a duplicate 'qe2' is still Opus and 'dev2' still takes the tier."""
+    return tier_model("opus") if base_role(role) in _ROLE_OPUS else tier_model(dev_tier)
+
+
+def next_member_role(existing_roles, base: str) -> str:
+    """Role string for a NEW member of `base`, given the team's current roles: the first
+    of a base is bare ('dev'), the next are numbered ('dev2', 'dev3', ...). Also returns
+    the bare base when adding a role the team doesn't have yet."""
+    existing = set(existing_roles)
+    if base not in existing:
+        return base
+    i = 2
+    while f"{base}{i}" in existing:
+        i += 1
+    return f"{base}{i}"
 
 
 def teamkey(mode: str, name: str | None = None) -> str:
@@ -208,6 +237,10 @@ def member_name(pfx_lc: str, tk: str, role: str) -> str:
 # shared object store. Role suffix uses '_' while teamkey names use '-', so a label
 # parses back unambiguously (AG_dq-foo_qe -> team 'dq-foo', role 'qe').
 _MEMBER_ROLE_SUFFIXES = ("qe", "review", "pm", "sre")
+# A member label ends with `_<baserole><optional digits>` (e.g. _qe, _qe2, _dev2). The
+# bare Dev (AG_dq) has no such suffix. tk uses '-', the role separator '_', so this never
+# bites into a teamkey. Used by parse_member_label to round-trip duplicate-role members.
+_ROLE_SUFFIX_RE = re.compile(r"_(?:dev|" + "|".join(_MEMBER_ROLE_SUFFIXES) + r")\d*$")
 
 
 def member_label(pfx: str, tk: str, role: str) -> str:
@@ -239,8 +272,8 @@ def parse_member_label(pfx: str, label: str) -> tuple[str, str] | None:
     rest = label[len(head):]
     if not rest or rest.startswith("dev-"):      # pool worker label (AG_dev-Opus-2)
         return None
-    for role in _MEMBER_ROLE_SUFFIXES:
-        if rest.endswith(f"_{role}"):
-            tk = rest[: -len(role) - 1]
-            return (tk, role) if tk else None
-    return (rest, "dev")
+    m = _ROLE_SUFFIX_RE.search(rest)             # _<baserole><digits?> at the end
+    if m:
+        tk = rest[: m.start()]
+        return (tk, rest[m.start() + 1:]) if tk else None
+    return (rest, "dev")                          # bare Dev (AG_dq)
