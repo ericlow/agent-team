@@ -4,6 +4,8 @@ Newest first, grouped by date (`YYYY-MM-DD`). Each entry is a **what** line (≤
 
 ## 2026-12-27
 
+- CLAUDE.md: hard rule — never force-push / rewrite a shared branch; reconcile divergence by merge, fix a bad commit by revert
+  - why: a parallel session's commit (df10308) would have been silently destroyed by a force-push; on a shared branch a forced update is data loss, not cleanup
 - new `team-add <dev|qe|review|pm|sre> [tier]` adds a fresh clean-context member to a running team; a duplicate role is numbered (dev→dev2)
   - why: needed parallel / fresh-context members (a 2nd dev, a clean QE) on a live team without tearing it down — previously only hand-poked via the library (the SRE/PM adds this session)
   - why: infers the team from the caller's worktree (a member adds to its own team), else `--team`; a numbered role keeps base behaviour via `naming.base_role` (dev2 takes a tier, qe2 is still an adversarial Opus QE in its own `qa/`)
